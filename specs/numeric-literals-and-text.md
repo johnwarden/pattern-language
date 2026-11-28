@@ -210,6 +210,9 @@ test "Canonical complex text picks one shortest atom"
   expect toString(NumericValue)(parse(NumericValue)("10+10i")) is "10+10i" :: String
   expect toString(NumericValue)(parse(NumericValue)("0xa+0xai")) is "10+10i" :: String
   expect toString(NumericValue)(parse(NumericValue)("3+3i")) is "3+3i" :: String
+  mixed = parse(NumericValue)("0xFFFFFFFFFFFFFFFF+0b1p-20i")
+  expect toString(NumericValue)(mixed) is "0xFFFFFFFFFFFFFFFF+0x1p-20i" :: String
+  assert parse(NumericValue)(toString(NumericValue)(mixed)) == mixed
 end
 
 test "Complex atoms round-trip decimal coefficients and independent signs"
@@ -322,6 +325,7 @@ test "The minus in a negative literal belongs to the numeric atom"
   assert parse(Code)("-(0x1p-20)") != parse(Code)("-0x1p-20")
   expect toString(Code)(parse(Code)("-0.5")) is "-0.5" :: String
   expect toString(Code)(parse(Code)("-0x1p-20")) is "-0x1p-20" :: String
+  assert parse(Code)(toString(Code)(parse(Code)("-0x1p-20"))) == parse(Code)("-0x1p-20")
 
   negation = Code` -(0.5)
   assert parse(Code)(toString(Code)(negation)) == negation
@@ -783,7 +787,23 @@ test "Canonical text compares fractions, hexadecimal and binary spellings"
   expect toString(NumericValue)(1 / 1048576) is "0x1p-20" :: String
   expect toString(NumericValue)(18446744073709551615) is "0xFFFFFFFFFFFFFFFF" :: String
   expect toString(NumericValue)(0b1p-2000) is "0x1p-2000" :: String
+  assert toString(NumericValue)(0b1p-20) == toString(NumericValue)(1 / 1048576)
   assert parse(NumericValue)(toString(NumericValue)(0x1p-2000)) == 0x1p-2000
+end
+
+test "Canonical fraction text may keep hex integer components"
+  numerator = parse(NumericValue)("0xFFFFFFFFFFFFFFFD/3")
+  denominator = parse(NumericValue)("1/0xFFFFFFFFFFFFFFFD")
+  expect toString(NumericValue)(numerator) is "0xFFFFFFFFFFFFFFFD/3" :: String
+  expect toString(NumericValue)(denominator) is "1/0xFFFFFFFFFFFFFFFD" :: String
+  assert parse(NumericValue)(toString(NumericValue)(numerator)) == numerator
+  assert parse(NumericValue)(toString(NumericValue)(denominator)) == denominator
+end
+
+test "Typed Float64 text round-trips a binary-power spelling"
+  value = 0x1p-20 :: Float64
+  expect toString(Float64)(value) is "0x1p-20" :: String
+  assert parse(Float64)(toString(Float64)(value)) == value
 end
 
 test "A Float64-selected spelling is canonical only for its exact value"
