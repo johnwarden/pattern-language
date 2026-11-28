@@ -567,7 +567,7 @@ disjointness.
 
 ```pattern
 test "Overlapping overload domains are rejected at definition time"
-  todo expect
+  expect
     def f(x :: Any) 1
     def f(x :: Int) 2
     "definitions complete"
@@ -579,7 +579,7 @@ The integer examples use the numeric prelude cases `isPositive`, `isNonZero`,
 and `isNegative`. The last case accepts integers strictly below zero.
 
 ```pattern
-todo test "Refinements alone cannot distinguish overloads, even when mutually exclusive"
+test "Refinements alone cannot distinguish overloads, even when mutually exclusive"
   type Positive pattern Int .where isPositive
   type NonZero pattern Int .where isNonZero
   type Negative pattern Int .where isNegative
@@ -595,7 +595,7 @@ todo test "Refinements alone cannot distinguish overloads, even when mutually ex
   fails "E_REFINED_OVERLOAD"
 end
 
-todo test "The same tag leaves the erased overload domains overlapping"
+test "The same tag leaves the erased overload domains overlapping"
   type Positive pattern Int .where isPositive
   type NonZero pattern Int .where isNonZero
   expect
@@ -605,7 +605,7 @@ todo test "The same tag leaves the erased overload domains overlapping"
   fails "E_REFINED_OVERLOAD"
 end
 
-todo test "Distinct tags distinguish overloads with refinements on the same Int"
+test "Distinct tags distinguish overloads with refinements on the same Int"
   type Positive pattern Int .where isPositive
   type NonZero pattern Int .where isNonZero
   type Tag struct :A | :B
@@ -614,7 +614,41 @@ todo test "Distinct tags distinguish overloads with refinements on the same Int"
   expect classify(:A :: Tag, 2 :: Int) is "A"
   expect classify(:B :: Tag, 2 :: Int) is "B"
 end
+
+test "Distinct singleton literal overloads remain disjoint"
+  def pick(True) "true"
+  def pick(False) "false"
+  expect pick(True) is "true"
+  expect pick(False) is "false"
+end
+
+todo test "A singleton literal overlaps its primitive Bool domain"
+  expect
+    def pick(True) "true"
+    def pick(n :: Bool) "bool"
+    "definitions complete"
+  fails "E_OVERLAPPING_OVERLOAD"
+end
+
+todo test "A singleton literal overlaps its primitive String domain"
+  expect
+    def pick("a") "a"
+    def pick(n :: String) "string"
+    "definitions complete"
+  fails "E_OVERLAPPING_OVERLOAD"
+end
 ```
+
+Distinct typed integer literal overloads should also be accepted. Today they
+raise a host `TypeError` from BigInt serialization in `dispatchSignature`
+(`src/dispatch-domain.ts`), pre-existing on master. The test harness does not
+absorb host exceptions into `todo`, so the contract stays an indented sketch
+until that helper is fixed in a follow-up:
+
+    def pick(0 :: Int) "zero"
+    def pick(1 :: Int) "one"
+    expect pick(0 :: Int) is "zero"
+    expect pick(1 :: Int) is "one"
 
 With the same tag, both parameter packs erase to `(:A, Int)` and overlap.
 With different tags they erase to `(:A, Int)` and `(:B, Int)`. No single
@@ -750,7 +784,7 @@ end
 
 # The next contracts depend on enum refinements. The standalone membership
 # test tracks setup separately from the overlap and evidence checks.
-todo test "The refinement match fixtures admit their designated values"
+test "The refinement match fixtures admit their designated values"
   type Positive pattern Int .where isPositive
   type NonZero pattern Int .where isNonZero
   assert (3 :: Int) .matches Positive
