@@ -297,13 +297,26 @@ export function checkBodyEvidence(options: {
       if (type)
         addEvidence(thenEvidence, check.subject.name, predicatesOfType(type));
       walk(branch.condition, evidence, bound, runtimeNames, scope);
-      walk(branch.consequent, thenEvidence, bound, runtimeNames, scope);
-      walk(branch.alternative, evidence, bound, runtimeNames, scope);
+      // Branch bodies are lexical scopes: bindings must not rewrite outer slots.
+      walk(
+        branch.consequent,
+        thenEvidence,
+        bound,
+        runtimeNames,
+        new Scope(scope),
+      );
+      walk(
+        branch.alternative,
+        evidence,
+        bound,
+        runtimeNames,
+        new Scope(scope),
+      );
       return;
     }
     walk(branch.condition, evidence, bound, runtimeNames, scope);
-    walk(branch.consequent, evidence, bound, runtimeNames, scope);
-    walk(branch.alternative, evidence, bound, runtimeNames, scope);
+    walk(branch.consequent, evidence, bound, runtimeNames, new Scope(scope));
+    walk(branch.alternative, evidence, bound, runtimeNames, new Scope(scope));
   };
   const walk = (
     n: Syntax,
@@ -333,6 +346,8 @@ export function checkBodyEvidence(options: {
       return;
     }
     if (n.kind === "block") {
+      // Block bindings are lexical: isolate slots from the surrounding scope.
+      const localScope = new Scope(scope);
       const localBound = new Set(bound);
       const localEvidence = copyEvidence(evidence);
       const localRuntime = new Set(runtimeNames);
@@ -346,7 +361,7 @@ export function checkBodyEvidence(options: {
             span: n.span,
           });
           if (pair) {
-            walkIf(pair, localEvidence, localBound, localRuntime, scope);
+            walkIf(pair, localEvidence, localBound, localRuntime, localScope);
             i += 2;
             continue;
           }
@@ -362,23 +377,23 @@ export function checkBodyEvidence(options: {
             kind: "pack",
             body: binding[0],
           }))
-            walk(expression, localEvidence, localBound, localRuntime, scope);
+            walk(expression, localEvidence, localBound, localRuntime, localScope);
           for (const field of binding[1])
-            walk(field.value, localEvidence, localBound, localRuntime, scope);
+            walk(field.value, localEvidence, localBound, localRuntime, localScope);
           requirePatternEvidence(
             binding[0],
             binding[1],
             localEvidence,
             localBound,
             localRuntime,
-            scope,
+            localScope,
             binders,
             resolveType,
           );
           const rhsRuntime = binding[1].some((field) =>
             expressionDependsOnRuntime(
               field.value,
-              scope,
+              localScope,
               binders,
               localBound,
               localRuntime,
@@ -403,7 +418,7 @@ export function checkBodyEvidence(options: {
               if (!capture || capture.quoted || capture.name !== name) continue;
               if (annotation) {
                 try {
-                  annotatedType = resolveType(annotation[1], scope);
+                  annotatedType = resolveType(annotation[1], localScope);
                   annotationEvidence = predicatesOfType(annotatedType);
                 } catch {
                   /* type errors surface elsewhere */
@@ -416,20 +431,20 @@ export function checkBodyEvidence(options: {
               setEvidence(
                 localEvidence,
                 name,
-                evidenceOf(localEvidence, copiedFrom.name, scope),
+                evidenceOf(localEvidence, copiedFrom.name, localScope),
               );
             else setEvidence(localEvidence, name);
             if (rhsRuntime) {
               // Preserve runtime provenance through aliases such as `alias = n`.
               localRuntime.add(name);
-              scope.runtimeBindings.add(name);
+              localScope.runtimeBindings.add(name);
               let type = annotatedType;
               if (!type) {
                 const source = binding[1]
                   .map((field) =>
                     runtimeSubject(
                       field.value,
-                      scope,
+                      localScope,
                       binders,
                       localBound,
                       localRuntime,
@@ -437,7 +452,7 @@ export function checkBodyEvidence(options: {
                   )
                   .find(Boolean);
                 if (source) {
-                  const prior = scope.get(source.name);
+                  const prior = localScope.get(source.name);
                   if (
                     prior &&
                     "kind" in prior &&
@@ -451,14 +466,14 @@ export function checkBodyEvidence(options: {
                 try {
                   type = resolveType(
                     { kind: "symbol", name: "Any", quoted: false },
-                    scope,
+                    localScope,
                   );
                 } catch {
                   /* keep undefined only if Any is unavailable */
                 }
               }
               if (type)
-                scope.bindings.set(name, {
+                localScope.bindings.set(name, {
                   kind: "slot",
                   type,
                   value: valSymbol("\0runtime"),
@@ -466,7 +481,7 @@ export function checkBodyEvidence(options: {
             } else {
               localBound.add(name);
               if (annotatedType)
-                scope.bindings.set(name, {
+                localScope.bindings.set(name, {
                   kind: "slot",
                   type: annotatedType,
                   value: valSymbol("\0bound"),
@@ -474,7 +489,7 @@ export function checkBodyEvidence(options: {
             }
           }
         } else {
-          walk(item, localEvidence, localBound, localRuntime, scope);
+          walk(item, localEvidence, localBound, localRuntime, localScope);
         }
       }
       return;

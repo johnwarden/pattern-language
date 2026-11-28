@@ -303,13 +303,30 @@ test "A lambda parameter does not leak into the surrounding checker environment"
     "defined"
   fails "E_NO_METHOD"
 end
+
+test "A branch-local binding does not leak into the surrounding checker environment"
+  type NZ pattern Float .where isNonZero
+  def keep(n :: NZ) n
+  expect
+    def bad(n :: Float)
+      if True
+        (n :: String) = "local"
+        0 :: Float
+      else
+        0 :: Float
+      end
+      keep(n)
+    end
+    "defined"
+  fails "E_NO_METHOD"
+end
 ```
 
 Evidence is keyed by binding identity, not by name. A new binding of a
 name starts with no evidence. A direct copy of a binding that already has
 evidence receives that evidence; a computation over the value does not.
-Lambda parameters are checked in a child scope so their bindings cannot
-change the surrounding function's types or evidence.
+Lambda parameters and branch/block bindings are checked in child scopes so
+they cannot change the surrounding function's types or evidence.
 
 
 ### Ordering explicit checks
@@ -580,6 +597,27 @@ test "Box Int and Box Float64 facets are disjoint overloads"
   assert not((Box(1.5) :: BoxedFloat) .matches I)
   expect pick(Box(1) :: BoxedInt) is "integer"
   expect pick(Box(1.5) :: BoxedFloat) is "float"
+end
+
+test "A structural facet overlaps its concrete struct domain"
+  type Rectangle struct Rect(Float, Float)
+  type R pattern Rect(Float, Float)
+  assert (Rect(1 :: Float, 2 :: Float) :: Rectangle) .matches R
+  assert (Rect(1 :: Float, 2 :: Float) :: Rectangle) .matches Rectangle
+  expect
+    def area(r :: R) "facet"
+    def area(r :: Rectangle) "concrete"
+    "definitions complete"
+  fails "E_OVERLAPPING_OVERLOAD"
+end
+
+test "An inline structural parameter overlaps its concrete struct domain"
+  type Rectangle struct Rect(Float, Float)
+  expect
+    def area(Rect(a :: Float, b :: Float)) "inline"
+    def area(r :: Rectangle) "concrete"
+    "definitions complete"
+  fails "E_OVERLAPPING_OVERLOAD"
 end
 
 test "Union-typed overload parameters designate through their members"

@@ -2816,6 +2816,18 @@ export class Interpreter {
           a.parts.length === b.parts.length &&
           a.parts.every((part, i) => go(part, b.parts[i]))
         );
+      // A pattern-kind mismatch is not proof of disjointness: a concrete
+      // type reference may admit the same values as a structural pattern
+      // (facet or inline). Compare admitted structure while two concrete
+      // refs above stay identity-disjoint.
+      if (a.kind === "ref" && a.referent?.kind === "type") {
+        const structure = a.referent.pattern();
+        if (structure !== a) return go(structure, b);
+      }
+      if (b.kind === "ref" && b.referent?.kind === "type") {
+        const structure = b.referent.pattern();
+        if (structure !== b) return go(a, structure);
+      }
       return false;
     };
     return go(left, right);
