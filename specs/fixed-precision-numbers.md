@@ -179,8 +179,8 @@ end
 
 Bound-constant Int32 fit that succeeds is covered live in
 [refinement evidence](refinement-evidence.md#checking-a-constant-expression).
-Out-of-range and runtime missing-evidence Int32 call cases there stay
-`todo` until that implementation lands (#123).
+Out-of-range and runtime missing-evidence Int32 call cases there remain
+`todo` until fixed-width fit evidence rejects them.
 
 ## Mixed arithmetic
 
