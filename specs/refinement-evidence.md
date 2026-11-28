@@ -239,6 +239,16 @@ test "Statements after an if do not keep branch-only evidence"
   fails "E_NO_METHOD"
 end
 
+todo test "A checked assert establishes refinement evidence for later statements"
+  type NZ pattern Float .where isNonZero
+  def keep(n :: NZ) n
+  def ok(n :: Float)
+    assert n .matches NZ
+    keep(n)
+  end
+  expect ok(2 :: Float) is 2 :: Float
+end
+
 test "A local alias keeps the runtime parameter's missing evidence"
   type NonZeroFloat pattern Float .where isNonZero
   def keep(n :: NonZeroFloat) n
