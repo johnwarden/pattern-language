@@ -622,7 +622,7 @@ test "Distinct singleton literal overloads remain disjoint"
   expect pick(False) is "false"
 end
 
-todo test "A singleton literal overlaps its primitive Bool domain"
+test "A singleton literal overlaps its primitive Bool domain"
   expect
     def pick(True) "true"
     def pick(n :: Bool) "bool"
@@ -630,25 +630,21 @@ todo test "A singleton literal overlaps its primitive Bool domain"
   fails "E_OVERLAPPING_OVERLOAD"
 end
 
-todo test "A singleton literal overlaps its primitive String domain"
+test "A singleton literal overlaps its primitive String domain"
   expect
     def pick("a") "a"
     def pick(n :: String) "string"
     "definitions complete"
   fails "E_OVERLAPPING_OVERLOAD"
 end
+
+test "Distinct typed integer literals are disjoint overloads"
+  def pick(0 :: Int) "zero"
+  def pick(1 :: Int) "one"
+  expect pick(0 :: Int) is "zero"
+  expect pick(1 :: Int) is "one"
+end
 ```
-
-Distinct typed integer literal overloads should also be accepted. Today they
-raise a host `TypeError` from BigInt serialization in `dispatchSignature`
-(`src/dispatch-domain.ts`), pre-existing on master. The test harness does not
-absorb host exceptions into `todo`, so the contract stays an indented sketch
-until that helper is fixed in a follow-up:
-
-    def pick(0 :: Int) "zero"
-    def pick(1 :: Int) "one"
-    expect pick(0 :: Int) is "zero"
-    expect pick(1 :: Int) is "one"
 
 With the same tag, both parameter packs erase to `(:A, Int)` and overlap.
 With different tags they erase to `(:A, Int)` and `(:B, Int)`. No single

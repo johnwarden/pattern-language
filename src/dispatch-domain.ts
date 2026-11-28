@@ -1,5 +1,6 @@
 import type { Pattern } from "./pattern.ts";
 import { orderedParts } from "./pattern-captures.ts";
+import { stableJsonKey } from "./stable-json.ts";
 
 /** Compare whole argument-pack domains, ignoring captures and refinement predicates.
  * This is declaration validation, not semantic type equality or an overlap prover.
@@ -52,6 +53,7 @@ export function dispatchSignature<T>(packs: Pattern<T>[]): {
         ];
     }
   }
-  const key = JSON.stringify(packs.map(shape));
+  // Identities may hold ExactNumeric bigint; stringify via a stable encoder.
+  const key = stableJsonKey(packs.map(shape));
   return { key, refined };
 }

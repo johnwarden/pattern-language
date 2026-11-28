@@ -38,6 +38,7 @@ import {
   orderedParts,
 } from "./pattern-captures.ts";
 import { dispatchSignature } from "./dispatch-domain.ts";
+import { stableJsonKey } from "./stable-json.ts";
 import { TYPE_SCHEMA } from "./type-schema.ts";
 import { CODE_SCHEMA } from "./code-schema.ts";
 import { readCode } from "./syntax-values.ts";
@@ -1897,6 +1898,22 @@ export class Interpreter {
             env,
           );
         }
+        case "AssertStatement": {
+          const cond = unwrap(
+            single(
+              this.evaluate(this.capture(n, "condition"), env),
+              "assert condition",
+            ),
+          );
+          if (cond.kind !== "symbol" || !["True", "False"].includes(cond.name))
+            throw new LanguageError("assert condition must be True or False");
+          if (cond.name !== "True")
+            throw new LanguageError("assertion failed", n.span, {
+              code: "E_ASSERTION_FAILED",
+              phase: "match",
+            });
+          return singleton(this.boolean(true));
+        }
         case "MatchExpression": {
           const subject = this.capture(n, "subject"),
             values = this.evaluate(subject, env),
@@ -2884,11 +2901,22 @@ export class Interpreter {
         }
         return false;
       }
-      if (a.kind === "test" && b.kind === "test")
+      if (a.kind === "test" && b.kind === "test") {
+        const idA = Array.isArray(a.identity) ? a.identity : undefined;
+        const idB = Array.isArray(b.identity) ? b.identity : undefined;
+        // Distinct literals/tags are disjoint; a literal overlaps any
+        // primitive domain that accepts it (True/Bool, "a"/String, 0/Int).
+        if (idA?.[0] === "literal" && idB?.[0] === "literal")
+          return equal(idA[1] as Value, idB[1] as Value);
+        if (idA?.[0] === "literal" && idB?.[0] === "primitive")
+          return b.test(idA[1] as Value);
+        if (idB?.[0] === "literal" && idA?.[0] === "primitive")
+          return a.test(idB[1] as Value);
         return (
-          JSON.stringify(a.identity ?? a.name) ===
-          JSON.stringify(b.identity ?? b.name)
+          stableJsonKey(a.identity ?? a.name) ===
+          stableJsonKey(b.identity ?? b.name)
         );
+      }
       if (a.kind === "label" && b.kind === "label")
         return a.label === b.label && go(a.pattern, b.pattern);
       if (a.kind === "fields" && b.kind === "fields") return fieldsOverlap(a, b);
@@ -2899,6 +2927,25 @@ export class Interpreter {
           a.parts.length === b.parts.length &&
           a.parts.every((part, i) => go(part, b.parts[i]))
         );
+      // Annotated `value :: Type` readers admit the intersection of the value
+      // pattern and the type; compare both sides so 0::Int overlaps Int while
+      // 0::Int stays disjoint from 1::Int.
+      if (a.kind === "reader" || b.kind === "reader") {
+        const parts = (
+          p: Pattern<Value>,
+        ): Pattern<Value>[] => {
+          if (p.kind !== "reader") return [p];
+          const out: Pattern<Value>[] = [];
+          if (p.capturePattern) out.push(p.capturePattern);
+          if (p.inputPattern) out.push(p.inputPattern);
+          return out.length ? out : [p];
+        };
+        const leftParts = parts(a);
+        const rightParts = parts(b);
+        return leftParts.every((leftPart) =>
+          rightParts.every((rightPart) => go(leftPart, rightPart)),
+        );
+      }
       // A pattern-kind mismatch is not proof of disjointness: a concrete
       // type reference may admit the same values as a structural pattern
       // (facet or inline). Compare admitted structure while two concrete

@@ -238,7 +238,7 @@ test "Statements after an if do not keep branch-only evidence"
   fails "E_NO_METHOD"
 end
 
-todo test "A checked assert establishes refinement evidence for later statements"
+test "A checked assert establishes refinement evidence for later statements"
   type NZ pattern Float .where isNonZero
   def keep(n :: NZ) n
   def ok(n :: Float)
@@ -246,7 +246,23 @@ todo test "A checked assert establishes refinement evidence for later statements
     keep(n)
   end
   expect ok(2 :: Float) is 2 :: Float
+  expect ok(0 :: Float) fails "E_ASSERTION_FAILED"
 end
+
+test "Without a checked assert, refined uses still need evidence"
+  type NZ pattern Float .where isNonZero
+  def keep(n :: NZ) n
+  expect
+    def bad(n :: Float)
+      keep(n)
+    end
+    "defined"
+  fails "E_NO_METHOD"
+end
+
+# Surface syntax for an explicitly disabled / unchecked assert is not decided
+# yet. Until then, the counterpart above records that only a checked assert
+# (failure stops execution) grants evidence; absence of one grants none.
 
 test "A local alias keeps the runtime parameter's missing evidence"
   type NonZeroFloat pattern Float .where isNonZero
