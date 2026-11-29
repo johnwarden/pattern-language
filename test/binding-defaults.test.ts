@@ -66,7 +66,7 @@ test("membership, matches, and parsing inspect existing complete fields", () => 
   assert.equal(
     run(
       factory +
-        "match Rect(2,3)\n  (r :: Rectangle) -> False\n  _ -> True\nend",
+        "match Rect(2,3) :: Expression\n  (r :: Rectangle) -> False\n  _ -> True\nend",
     ),
     "True",
   );

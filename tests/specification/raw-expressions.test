@@ -197,3 +197,100 @@ test "Defaults license constructors only when their parameter is typed"
   def ascribed(x: y = Box(1) :: Expression) y
   expect ascribed() is Box(1) :: Expression
 end
+
+test "Match subjects require an interpreting arm for bare constructors"
+  type B struct Box(Int)
+
+  expect
+    match Box(1)
+      x -> x
+    end
+  fails "E_UNTYPED_EXPRESSION"
+
+  expect
+    match Box(1)
+      _ -> 7
+    end
+  fails "E_UNTYPED_EXPRESSION"
+
+  expect
+    match Box(1)
+      Other(n) -> n
+      x -> x
+    end
+  fails "E_UNTYPED_EXPRESSION"
+
+  expect
+    match Box(1)
+      Other(n) -> n
+      _ -> 7
+    end
+  fails "E_UNTYPED_EXPRESSION"
+
+  expect
+    match Box(1)
+      (x :: Any) -> x
+    end
+  fails "E_CONCRETE_TYPE_REQUIRED"
+
+  expect
+    match Box(1)
+      1 -> "one"
+    end
+  fails "E_UNTYPED_EXPRESSION"
+
+  expect
+    match Box(Box(1))
+      Box(x) -> x
+    end
+  fails "E_UNTYPED_EXPRESSION"
+
+  expect
+    match Box(1)
+      Box(n) -> n
+    end
+  is 1 :: NumericValue
+
+  expect
+    match Box(1)
+      (b :: B) -> b
+    end
+  is Box(1) :: B
+
+  expect
+    match Box(1)
+      (x :: Expression) -> x
+    end
+  is Box(1) :: Expression
+
+  expect
+    match Box(1) :: Expression
+      x -> x
+    end
+  is Box(1) :: Expression
+
+  expect
+    match Box(1) :: Expression
+      _ -> 7
+    end
+  is 7 :: NumericValue
+
+  expect
+    match Box(Box(1))
+      Box(x :: B) -> x
+    end
+  is Box(1) :: B
+
+  expect
+    match Box(Box(1))
+      Box(Box(n)) -> n
+    end
+  is 1 :: NumericValue
+
+  raw = Box(1) :: Expression
+  expect
+    match Box(raw)
+      Box(x) -> x
+    end
+  is Box(1) :: Expression
+end

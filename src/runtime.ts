@@ -152,7 +152,7 @@ type DesignatorContext = {
   /** Parent typed context allows nested raw designators pending outer check. */
   allowRawDesignators?: boolean;
   /** Recorded when an un-ascribed bare constructor relied on this context. */
-  onRawDesignator?: (node: Syntax) => void;
+  onRawDesignator?: (node: Syntax, value?: Value) => void;
 };
 /** Expected argument types derived from a compiled parameter/binding pattern. */
 type ExpectedPattern = {
@@ -1984,15 +1984,19 @@ export class Interpreter {
         }
         case "MatchExpression": {
           const subject = this.capture(n, "subject"),
-            // Match arms supply the interpretation for a constructor designator
-            // subject (possibly ambiguously); bare subjects are not unbound
-            // Expression values in the D03 sense.
-            values = this.evaluate(subject, env, {
-              allowRawDesignators: true,
-            }),
             arms = this.capture(n, "arms");
           if (arms.kind !== "block")
             throw new LanguageError("expected match arms");
+          let rawSubject: Syntax | undefined;
+          const rawValues = new Map<Value, Syntax>();
+          const values = this.evaluate(subject, env, {
+            allowRawDesignators: true,
+            onRawDesignator: (raw, value) => {
+              rawSubject ??= raw;
+              if (value) rawValues.set(value, raw);
+            },
+          });
+          let anyArmInterprets = false;
           for (const arm of arms.lines) {
             const pair = operator(arm, "->");
             if (!pair)
@@ -2002,12 +2006,27 @@ export class Interpreter {
                 { code: "E_MATCH_ARM", phase: "parse" },
               );
             validatePatternCaptures([{ kind: "pack", body: pair[0] }]);
+            const compiled = this.compiler(env, false, 0, true).fields(pair[0]);
+            const interprets = this.patternInterpretsDesignator(compiled);
+            if (interprets) anyArmInterprets = true;
             let matched: Match<Value>;
             try {
-              matched = this.matchParameters(pair[0], values, env, true);
+              matched = this.interpretMatch(compiled, values);
             } catch (e) {
               if (e instanceof Mismatch) continue;
               throw e;
+            }
+            if (rawSubject && !interprets) this.untypedExpression(rawSubject);
+            if (rawValues.size) {
+              const untyped = new Set<string>();
+              this.collectUntypedCaptures(compiled, untyped);
+              for (const [name, capture] of matched.captures) {
+                if (!untyped.has(name)) continue;
+                for (const field of capture.fields) {
+                  const raw = rawValues.get(field.value);
+                  if (raw) this.untypedExpression(raw);
+                }
+              }
             }
             const local = new Scope(env);
             const runtime = [
@@ -2024,6 +2043,8 @@ export class Interpreter {
                 : { kind: "pack", body: pair[1] };
             return this.evaluate(expression, local, ctx);
           }
+          if (rawSubject && !anyArmInterprets)
+            this.untypedExpression(rawSubject);
           throw new Mismatch("no matching arm");
         }
         default:
@@ -2191,12 +2212,13 @@ export class Interpreter {
         }
         if (matched) return singleton(this.instantiate(binding, args));
         if (!ctx?.allowRawDesignators) this.untypedExpression(n);
-        ctx.onRawDesignator?.(n);
-        return singleton({
+        const value: Value = {
           kind: "term",
           head: valSymbol(n.head.name),
           body: args,
-        });
+        };
+        ctx.onRawDesignator?.(n, value);
+        return singleton(value);
       }
       if (
         ordinarySymbolCategory(n.head.name) &&
@@ -2206,10 +2228,7 @@ export class Interpreter {
         // D03 / L23: bare UpperCamel constructor designators need a type.
         // Punctuation heads remain raw Expression term data for now.
         const upperCamel = /^\p{Lu}/u.test(n.head.name);
-        if (upperCamel) {
-          if (!ctx?.allowRawDesignators) this.untypedExpression(n);
-          ctx.onRawDesignator?.(n);
-        }
+        if (upperCamel && !ctx?.allowRawDesignators) this.untypedExpression(n);
         const value: Value = {
           kind: "term",
           head: valSymbol(n.head.name),
@@ -2217,13 +2236,10 @@ export class Interpreter {
             n.body,
             env,
             [],
-            upperCamel
-              ? { allowRawDesignators: true }
-              : ctx?.allowRawDesignators
-                ? ctx
-                : undefined,
+            ctx?.allowRawDesignators ? ctx : undefined,
           ),
         };
+        if (upperCamel) ctx?.onRawDesignator?.(n, value);
         return singleton(value);
       }
     }
@@ -2375,6 +2391,75 @@ export class Interpreter {
         return p.choices.flatMap((choice) => this.patternExpectedTypes(choice));
       default:
         return [];
+    }
+  }
+  private patternInterpretsDesignator(p: Pattern<Value>): boolean {
+    switch (p.kind) {
+      case "fields":
+      case "sequence":
+        return (
+          p.parts.length > 0 &&
+          p.parts.every((part) => this.patternInterpretsDesignator(part))
+        );
+      case "capture":
+      case "label":
+      case "row":
+      case "map":
+        return this.patternInterpretsDesignator(p.pattern);
+      case "ref":
+        return true;
+      case "reader":
+        return p.inputPattern
+          ? this.patternInterpretsDesignator(p.inputPattern)
+          : true;
+      case "node":
+      case "postfix":
+        return true;
+      case "union":
+        return (
+          p.choices.length > 0 &&
+          p.choices.every((choice) => this.patternInterpretsDesignator(choice))
+        );
+      case "any":
+      case "repeat":
+      case "test":
+        return false;
+    }
+  }
+  private collectUntypedCaptures(p: Pattern<Value>, out: Set<string>): void {
+    switch (p.kind) {
+      case "capture":
+        if (!this.patternInterpretsDesignator(p.pattern)) out.add(p.name);
+        this.collectUntypedCaptures(p.pattern, out);
+        return;
+      case "fields":
+      case "sequence":
+        for (const part of p.parts) this.collectUntypedCaptures(part, out);
+        return;
+      case "union":
+        for (const choice of p.choices) this.collectUntypedCaptures(choice, out);
+        return;
+      case "label":
+      case "row":
+      case "repeat":
+      case "map":
+        this.collectUntypedCaptures(p.pattern, out);
+        return;
+      case "node":
+        this.collectUntypedCaptures(p.head, out);
+        this.collectUntypedCaptures(p.body, out);
+        return;
+      case "postfix":
+        this.collectUntypedCaptures(p.operator, out);
+        this.collectUntypedCaptures(p.operand, out);
+        return;
+      case "reader":
+        if (p.capturePattern) this.collectUntypedCaptures(p.capturePattern, out);
+        return;
+      case "any":
+      case "ref":
+      case "test":
+        return;
     }
   }
   private expectedPatternFromCompiled(compiled: Pattern<Value>): ExpectedPattern {
