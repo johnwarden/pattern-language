@@ -308,6 +308,17 @@ export type CaptureNames = (pattern: Syntax) => Set<string>;
 type RuntimeNames = Set<string>;
 
 /**
+ * Local aliases of mixed-fit arithmetic operators and their saved partials.
+ * Declaration checking must see `add = +` and `saved = add(n)` the same way
+ * as the infix operator head.
+ */
+type ArithmeticAlias =
+  | { kind: "op"; name: string }
+  | { kind: "partial"; op: string; applied: Syntax[] };
+
+type ArithmeticAliases = Map<string, ArithmeticAlias>;
+
+/**
  * Walk a function body and reject refined uses of runtime names that lack
  * evidence. Constants are left to ordinary evaluation.
  */
@@ -325,6 +336,7 @@ export function checkBodyEvidence(options: {
     bound: Set<string>,
     runtimeNames: RuntimeNames,
     scope: Scope,
+    aliases: ArithmeticAliases,
   ) => {
     const check = matchesCheck(branch.condition);
     if (check) {
@@ -337,7 +349,7 @@ export function checkBodyEvidence(options: {
       const thenEvidence = copyEvidence(evidence);
       if (type)
         addEvidence(thenEvidence, check.subject.name, predicatesOfType(type));
-      walk(branch.condition, evidence, bound, runtimeNames, scope);
+      walk(branch.condition, evidence, bound, runtimeNames, scope, aliases);
       // Branch bodies are lexical scopes: bindings must not rewrite outer slots.
       walk(
         branch.consequent,
@@ -345,6 +357,7 @@ export function checkBodyEvidence(options: {
         bound,
         runtimeNames,
         new Scope(scope),
+        new Map(aliases),
       );
       walk(
         branch.alternative,
@@ -352,12 +365,27 @@ export function checkBodyEvidence(options: {
         bound,
         runtimeNames,
         new Scope(scope),
+        new Map(aliases),
       );
       return;
     }
-    walk(branch.condition, evidence, bound, runtimeNames, scope);
-    walk(branch.consequent, evidence, bound, runtimeNames, new Scope(scope));
-    walk(branch.alternative, evidence, bound, runtimeNames, new Scope(scope));
+    walk(branch.condition, evidence, bound, runtimeNames, scope, aliases);
+    walk(
+      branch.consequent,
+      evidence,
+      bound,
+      runtimeNames,
+      new Scope(scope),
+      new Map(aliases),
+    );
+    walk(
+      branch.alternative,
+      evidence,
+      bound,
+      runtimeNames,
+      new Scope(scope),
+      new Map(aliases),
+    );
   };
   const walkAssert = (
     condition: Syntax,
@@ -365,8 +393,9 @@ export function checkBodyEvidence(options: {
     bound: Set<string>,
     runtimeNames: RuntimeNames,
     scope: Scope,
+    aliases: ArithmeticAliases,
   ) => {
-    walk(condition, evidence, bound, runtimeNames, scope);
+    walk(condition, evidence, bound, runtimeNames, scope, aliases);
     // An assert always stops execution on failure, so a `.matches` check
     // establishes evidence for later statements in this scope.
     const check = matchesCheck(condition);
@@ -385,6 +414,7 @@ export function checkBodyEvidence(options: {
     bound: Set<string>,
     runtimeNames: RuntimeNames,
     scope: Scope,
+    aliases: ArithmeticAliases,
   ) => {
     if (
       n.kind === "literal" ||
@@ -396,19 +426,26 @@ export function checkBodyEvidence(options: {
       return;
     const assertion = surfaceAssert(n);
     if (assertion) {
-      walkAssert(assertion.condition, evidence, bound, runtimeNames, scope);
+      walkAssert(
+        assertion.condition,
+        evidence,
+        bound,
+        runtimeNames,
+        scope,
+        aliases,
+      );
       return;
     }
     if (n.kind === "form") {
       const branch = surfaceIf(n);
       if (branch) {
-        walkIf(branch, evidence, bound, runtimeNames, scope);
+        walkIf(branch, evidence, bound, runtimeNames, scope, aliases);
         return;
       }
       if (n.name === "Definition" || n.name === "MacroRegistration") return;
       for (const [, capture] of n.captures)
         for (const field of capture.fields)
-          walk(field.value, evidence, bound, runtimeNames, scope);
+          walk(field.value, evidence, bound, runtimeNames, scope, aliases);
       return;
     }
     if (n.kind === "block") {
@@ -417,6 +454,7 @@ export function checkBodyEvidence(options: {
       const localBound = new Set(bound);
       const localEvidence = copyEvidence(evidence);
       const localRuntime = new Set(runtimeNames);
+      const localAliases = new Map(aliases);
       for (let i = 0; i < n.lines.length; ) {
         // An if/else occupying the next two lines grants evidence only in the
         // consequent; keep walking any statements that follow the conditional.
@@ -427,7 +465,14 @@ export function checkBodyEvidence(options: {
             span: n.span,
           });
           if (pair) {
-            walkIf(pair, localEvidence, localBound, localRuntime, localScope);
+            walkIf(
+              pair,
+              localEvidence,
+              localBound,
+              localRuntime,
+              localScope,
+              localAliases,
+            );
             i += 2;
             continue;
           }
@@ -443,9 +488,23 @@ export function checkBodyEvidence(options: {
             kind: "pack",
             body: binding[0],
           }))
-            walk(expression, localEvidence, localBound, localRuntime, localScope);
+            walk(
+              expression,
+              localEvidence,
+              localBound,
+              localRuntime,
+              localScope,
+              localAliases,
+            );
           for (const field of binding[1])
-            walk(field.value, localEvidence, localBound, localRuntime, localScope);
+            walk(
+              field.value,
+              localEvidence,
+              localBound,
+              localRuntime,
+              localScope,
+              localAliases,
+            );
           requirePatternEvidence(
             binding[0],
             binding[1],
@@ -470,6 +529,16 @@ export function checkBodyEvidence(options: {
             binding[1].length === 1
               ? bareDesignator(binding[1][0].value)
               : undefined;
+          if (binding[1].length === 1) {
+            for (const name of binders({ kind: "pack", body: binding[0] })) {
+              const alias = arithmeticAliasOf(
+                binding[1][0].value,
+                localScope,
+                localAliases,
+              );
+              if (alias) localAliases.set(name, alias);
+            }
+          }
           for (const name of binders({ kind: "pack", body: binding[0] })) {
             let annotatedType: TypeValue | undefined;
             let annotationEvidence: Set<PredicateId> | undefined;
@@ -555,23 +624,30 @@ export function checkBodyEvidence(options: {
             }
           }
         } else {
-          walk(item, localEvidence, localBound, localRuntime, localScope);
+          walk(
+            item,
+            localEvidence,
+            localBound,
+            localRuntime,
+            localScope,
+            localAliases,
+          );
         }
       }
       return;
     }
     if (n.kind === "pack") {
       for (const field of n.body)
-        walk(field.value, evidence, bound, runtimeNames, scope);
+        walk(field.value, evidence, bound, runtimeNames, scope, aliases);
       return;
     }
     if (n.kind === "sequence") {
       for (const item of n.items)
-        walk(item, evidence, bound, runtimeNames, scope);
+        walk(item, evidence, bound, runtimeNames, scope, aliases);
       return;
     }
     if (n.kind === "postfix") {
-      walk(n.operand, evidence, bound, runtimeNames, scope);
+      walk(n.operand, evidence, bound, runtimeNames, scope, aliases);
       return;
     }
     const arrow = operator(n, "->");
@@ -580,13 +656,14 @@ export function checkBodyEvidence(options: {
         kind: "pack",
         body: arrow[0],
       }))
-        walk(expression, evidence, bound, runtimeNames, scope);
+        walk(expression, evidence, bound, runtimeNames, scope, aliases);
       // Lambda parameters live in a child checker scope so they cannot change
       // the surrounding function's bindings, types, or evidence.
       const localScope = new Scope(scope);
       const localEvidence = copyEvidence(evidence);
       const localBound = new Set(bound);
       const localRuntime = new Set(runtimeNames);
+      const localAliases = new Map(aliases);
       for (const name of binders({ kind: "pack", body: arrow[0] })) {
         let annotatedType: TypeValue | undefined;
         let annotationEvidence: Set<PredicateId> | undefined;
@@ -632,12 +709,19 @@ export function checkBodyEvidence(options: {
           });
       }
       for (const field of arrow[1])
-        walk(field.value, localEvidence, localBound, localRuntime, localScope);
+        walk(
+          field.value,
+          localEvidence,
+          localBound,
+          localRuntime,
+          localScope,
+          localAliases,
+        );
       return;
     }
     const annotation = binary(n, "::");
     if (annotation) {
-      walk(annotation[0], evidence, bound, runtimeNames, scope);
+      walk(annotation[0], evidence, bound, runtimeNames, scope, aliases);
       requireExpressionEvidence(
         annotation[0],
         annotation[1],
@@ -650,9 +734,9 @@ export function checkBodyEvidence(options: {
       );
       return;
     }
-    walk(n.head, evidence, bound, runtimeNames, scope);
+    walk(n.head, evidence, bound, runtimeNames, scope, aliases);
     for (const field of n.body)
-      walk(field.value, evidence, bound, runtimeNames, scope);
+      walk(field.value, evidence, bound, runtimeNames, scope, aliases);
     requireCallEvidence(
       n,
       evidence,
@@ -661,9 +745,10 @@ export function checkBodyEvidence(options: {
       scope,
       binders,
       resolveType,
+      aliases,
     );
   };
-  walk(body, options.evidence, new Set(), new Set(), options.env);
+  walk(body, options.evidence, new Set(), new Set(), options.env, new Map());
 }
 
 /** True when `expression` is the bare runtime name (not a computation over it). */
@@ -1059,8 +1144,8 @@ function numericKindFromType(
 
 /**
  * True when the operand is positively a bare NumericValue (or refinement of
- * it). Unknown computed expressions are not treated as NumericValue operands;
- * mixed-fit evidence applies only to known exact operands.
+ * it). Literals and NumericValue-typed names qualify; fixed-format values do
+ * not.
  */
 function isBareNumericValueOperand(
   expression: Syntax,
@@ -1120,6 +1205,183 @@ function operandNumericKind(
   return undefined;
 }
 
+/** Numeric kind of an already-evaluated value (for saved native partials). */
+function numericKindFromValue(
+  value: Value,
+): FixedNumericKind | "rational" | undefined {
+  const space = concreteSpace(value);
+  const kind = space?.numeric;
+  if (isFixedNumericKind(kind)) return kind;
+  if (kind === "rational") return "rational";
+  if (asNumeric(value)) return "rational";
+  return undefined;
+}
+
+/**
+ * Resolve `add = +`, `saved = add(n)`, or a bare `+` head to the underlying
+ * mixed-fit operator and its operand expressions / applied kinds.
+ */
+function arithmeticAliasOf(
+  expression: Syntax,
+  env: Scope,
+  aliases: ArithmeticAliases,
+): ArithmeticAlias | undefined {
+  const name = bareDesignator(expression);
+  if (name) {
+    if (MIXED_FIT_OPS.has(name.name)) return { kind: "op", name: name.name };
+    const alias = aliases.get(name.name);
+    if (alias) return alias;
+    const binding = env.get(name.name);
+    if (binding && "kind" in binding) {
+      const value = unwrap(binding as Value);
+      if (value.kind === "native" && MIXED_FIT_OPS.has(value.name)) {
+        // Evaluated partials keep applied Values; resolveMixedFitCall reads them.
+        if (value.applied?.length)
+          return { kind: "partial", op: value.name, applied: [] };
+        return { kind: "op", name: value.name };
+      }
+    }
+    return;
+  }
+  if (expression.kind !== "apply") return;
+  let head: Syntax = expression.head;
+  const packs: Field<Syntax>[][] = [expression.body];
+  while (head.kind === "apply") {
+    packs.unshift(head.body);
+    head = head.head;
+  }
+  if (head.kind !== "symbol" || head.quoted) return;
+  const target = arithmeticAliasOf(head, env, aliases);
+  if (!target || !MIXED_FIT_OPS.has(target.kind === "op" ? target.name : target.op))
+    return;
+  const op = target.kind === "op" ? target.name : target.op;
+  const applied: Syntax[] = target.kind === "partial" ? [...target.applied] : [];
+  for (const pack of packs) {
+    if (pack.length === 1) applied.push(pack[0].value);
+    else if (pack.length >= 2) {
+      // Flat two-arg pack is a complete call, not a savable partial alias.
+      return;
+    } else return;
+  }
+  if (!applied.length) return { kind: "op", name: op };
+  return { kind: "partial", op, applied };
+}
+
+type MixedFitCall = {
+  left?: Syntax;
+  right?: Syntax;
+  leftKind?: FixedNumericKind | "rational";
+  rightKind?: FixedNumericKind | "rational";
+};
+
+/** Applied Values on an evaluated native partial bound to `name`, when any. */
+function nativeAppliedKinds(
+  name: string,
+  env: Scope,
+): (FixedNumericKind | "rational" | undefined)[] | undefined {
+  const binding = env.get(name);
+  if (!(binding && "kind" in binding)) return;
+  const value = unwrap(binding as Value);
+  if (value.kind !== "native" || !value.applied?.length) return;
+  return value.applied.map(numericKindFromValue);
+}
+
+/**
+ * Recover left/right operands for a mixed-fit arithmetic call, including
+ * operator aliases and saved partials from earlier packs.
+ */
+function resolveMixedFitCall(
+  headName: string,
+  packs: Field<Syntax>[][],
+  env: Scope,
+  aliases: ArithmeticAliases,
+): MixedFitCall | undefined {
+  let op = headName;
+  let appliedSyntax: Syntax[] = [];
+
+  if (MIXED_FIT_OPS.has(op)) {
+    // Direct operator head.
+  } else if (aliases.has(op)) {
+    const alias = aliases.get(op)!;
+    if (alias.kind === "op") op = alias.name;
+    else {
+      op = alias.op;
+      appliedSyntax = alias.applied;
+    }
+  } else {
+    const binding = env.get(op);
+    if (!(binding && "kind" in binding)) return;
+    const value = unwrap(binding as Value);
+    if (value.kind !== "native" || !MIXED_FIT_OPS.has(value.name)) return;
+    op = value.name;
+  }
+  if (!MIXED_FIT_OPS.has(op)) return;
+
+  const packOperands: Syntax[] = [];
+  for (const pack of packs) {
+    if (pack.length === 1) packOperands.push(pack[0].value);
+    else if (pack.length >= 2) {
+      // Flat two-arg form: +(a, b) or a + b desugared.
+      if (packs.length === 1 && appliedSyntax.length === 0)
+        return { left: pack[0].value, right: pack[1].value };
+      return;
+    }
+  }
+
+  const appliedKinds =
+    appliedSyntax.length === 0 ? nativeAppliedKinds(headName, env) : undefined;
+  if (appliedKinds?.length) {
+    // Evaluated partial: kinds from captured Values, remaining syntax from packs.
+    if (appliedKinds.length === 1 && packOperands.length === 1)
+      return { leftKind: appliedKinds[0], right: packOperands[0] };
+    if (appliedKinds.length === 1 && packOperands.length === 0) return;
+    return;
+  }
+
+  const operands = [...appliedSyntax, ...packOperands];
+  if (operands.length === 2) return { left: operands[0], right: operands[1] };
+  // Incomplete partials wait until the second operand is known.
+  return;
+}
+
+/**
+ * True when a mixed fixed-format call must demand fit evidence for this
+ * operand: a bare NumericValue, or a runtime-dependent computation whose
+ * provenance is a NumericValue (aliases, `raw + 0`, `-raw`, …).
+ */
+function operandNeedsFitEvidence(
+  expression: Syntax | undefined,
+  knownKind: FixedNumericKind | "rational" | undefined,
+  env: Scope,
+  resolveType: TypeResolver,
+  binders: CaptureNames,
+  bound: Set<string>,
+  runtimeNames: RuntimeNames,
+): expression is Syntax {
+  if (!expression) return false;
+  if (isFixedNumericKind(knownKind)) return false;
+  if (
+    knownKind === "rational" &&
+    isBareNumericValueOperand(expression, env, resolveType)
+  )
+    return true;
+  const dependency = runtimeSubject(
+    expression,
+    env,
+    binders,
+    bound,
+    runtimeNames,
+  );
+  if (!dependency) return false;
+  // A computation over a fixed-format runtime name is not a bare NumericValue.
+  const depKind = operandNumericKind(dependency, env, resolveType);
+  if (isFixedNumericKind(depKind)) return false;
+  return (
+    depKind === "rational" ||
+    isBareNumericValueOperand(dependency, env, resolveType)
+  );
+}
+
 function requireFitEvidenceOnOperand(
   operand: Syntax,
   fixedKind: FixedNumericKind,
@@ -1168,6 +1430,7 @@ function requireCallEvidence(
   env: Scope,
   binders: CaptureNames,
   resolveType: TypeResolver,
+  aliases: ArithmeticAliases,
 ): void {
   if (call.kind !== "apply") return;
   let head: Syntax = call.head;
@@ -1217,56 +1480,63 @@ function requireCallEvidence(
       }
     }
   }
-  if (MIXED_FIT_OPS.has(head.name)) {
-    const left =
-      packs.length >= 2 && packs[0].length === 1
-        ? packs[0][0].value
-        : packs[0]?.length >= 2
-          ? packs[0][0].value
-          : undefined;
-    const right =
-      packs.length >= 2 && packs[1].length === 1
-        ? packs[1][0].value
-        : packs[0]?.length >= 2
-          ? packs[0][1].value
-          : undefined;
-    // Incomplete partials wait until the second operand is known.
-    if (left && right) {
-      const leftKind = operandNumericKind(left, env, resolveType);
-      const rightKind = operandNumericKind(right, env, resolveType);
-      const leftFixed = isFixedNumericKind(leftKind) ? leftKind : undefined;
-      const rightFixed = isFixedNumericKind(rightKind) ? rightKind : undefined;
-      // Fit evidence applies to bare NumericValue operands only. A Float /
-      // Int refinement such as NonZeroFloat is already a fixed-format value.
-      if (
-        leftFixed &&
-        rightKind === "rational" &&
-        isBareNumericValueOperand(right, env, resolveType)
+  const mixed = resolveMixedFitCall(head.name, packs, env, aliases);
+  if (mixed) {
+    const leftKind =
+      mixed.leftKind ??
+      (mixed.left ? operandNumericKind(mixed.left, env, resolveType) : undefined);
+    const rightKind =
+      mixed.rightKind ??
+      (mixed.right
+        ? operandNumericKind(mixed.right, env, resolveType)
+        : undefined);
+    const leftFixed = isFixedNumericKind(leftKind) ? leftKind : undefined;
+    const rightFixed = isFixedNumericKind(rightKind) ? rightKind : undefined;
+    // Fit evidence applies to bare NumericValue operands and to runtime
+    // computations over them. Fixed-format refinements such as NonZeroFloat
+    // are already concrete format values.
+    if (
+      leftFixed &&
+      operandNeedsFitEvidence(
+        mixed.right,
+        rightKind,
+        env,
+        resolveType,
+        binders,
+        bound,
+        runtimeNames,
       )
-        requireFitEvidenceOnOperand(
-          right,
-          leftFixed,
-          evidence,
-          bound,
-          runtimeNames,
-          env,
-          binders,
-        );
-      else if (
-        rightFixed &&
-        leftKind === "rational" &&
-        isBareNumericValueOperand(left, env, resolveType)
+    )
+      requireFitEvidenceOnOperand(
+        mixed.right,
+        leftFixed,
+        evidence,
+        bound,
+        runtimeNames,
+        env,
+        binders,
+      );
+    else if (
+      rightFixed &&
+      operandNeedsFitEvidence(
+        mixed.left,
+        leftKind,
+        env,
+        resolveType,
+        binders,
+        bound,
+        runtimeNames,
       )
-        requireFitEvidenceOnOperand(
-          left,
-          rightFixed,
-          evidence,
-          bound,
-          runtimeNames,
-          env,
-          binders,
-        );
-    }
+    )
+      requireFitEvidenceOnOperand(
+        mixed.left,
+        rightFixed,
+        evidence,
+        bound,
+        runtimeNames,
+        env,
+        binders,
+      );
   }
   const closures = callableClosures(head.name, env);
   for (const candidate of closures) {

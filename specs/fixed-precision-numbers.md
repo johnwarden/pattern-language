@@ -319,6 +319,65 @@ test "A runtime NumericValue needs fit evidence for a mixed integer call"
   fails "E_NO_METHOD"
 end
 
+test "Fit obligations compose through aliases, saved partials and computed operands"
+  type Fits64 pattern NumericValue .where fitsInt64
+  n = 41 :: Int64
+  add = +
+  saved = add(n)
+  def checkedAlias(raw :: NumericValue)
+    if raw .matches Fits64
+      add(n)(raw)
+    else
+      0 :: Int64
+    end
+  end
+  def checkedSaved(raw :: NumericValue)
+    if raw .matches Fits64
+      saved(raw)
+    else
+      0 :: Int64
+    end
+  end
+  def checkedComputed(raw :: NumericValue)
+    temp = raw + 0
+    if temp .matches Fits64
+      n + temp
+    else
+      0 :: Int64
+    end
+  end
+  expect checkedAlias(1) is 42 :: Int64
+  expect checkedSaved(1) is 42 :: Int64
+  expect checkedComputed(1) is 42 :: Int64
+  expect
+    def uncheckedAlias(raw :: NumericValue) add(n)(raw)
+    "defined"
+  fails "E_NO_METHOD"
+  expect
+    def uncheckedSaved(raw :: NumericValue) saved(raw)
+    "defined"
+  fails "E_NO_METHOD"
+  expect
+    def uncheckedComputed(raw :: NumericValue) n + (raw + 0)
+    "defined"
+  fails "E_NO_METHOD"
+  expect
+    def uncheckedScaled(raw :: NumericValue) n + (raw * 2)
+    "defined"
+  fails "E_NO_METHOD"
+  expect
+    def uncheckedNegated(raw :: NumericValue) n + (-raw)
+    "defined"
+  fails "E_NO_METHOD"
+  expect
+    def uncheckedReverseComputed(raw :: NumericValue)
+      temp = raw + 0
+      temp + n
+    end
+    "defined"
+  fails "E_NO_METHOD"
+end
+
 test "Mixed integer literal fit requires both integrality and range"
   n = 1 :: Int32
   u = 1 :: UInt64
@@ -475,6 +534,26 @@ test "Float64 operands designate exactly and results round"
   x = 1 :: Float64
   expect x + 0.1 fails "E_NOT_EXACTLY_REPRESENTABLE"
   expect x + 0f0.1 is 0f1.1 :: Float64
+end
+
+test "Fixed floating powers evaluate and round"
+  expect (2 :: Float64) ^ (-1 :: Float64) is 0.5 :: Float64
+  expect (2 :: Float64) ^ (0.5 :: Float64) is 0x1.6A09E667F3BCD :: Float64
+  expect float32(0.1) ^ (2 :: Float32) is 0x0.028F5C2C :: Float32
+end
+
+test "Mixed floating division requires exact operand fit"
+  expect (6 :: Float64) / 0.1 fails "E_NOT_EXACTLY_REPRESENTABLE"
+  expect 0.1 / (2 :: Float64) fails "E_NOT_EXACTLY_REPRESENTABLE"
+  expect (6 :: Float64) / 0.5 is 12 :: Float64
+  expect 0.5 / (2 :: Float64) is 1/4 :: Float64
+end
+
+test "Float64 addition rounds integer-valued results beyond 2^53"
+  y = 0x1p53 :: Float64
+  expect y + 1 is 0x1p53 :: Float64
+  expect y * 2 is 0x1p54 :: Float64
+  expect y + (1 :: Float64) is 0x1p53 :: Float64
 end
 
 test "Checked integers reject unrepresentable results"

@@ -968,6 +968,8 @@ export class Interpreter {
                     ? ("rational" as const)
                     : undefined;
             // Exponentiation keeps same-format fixed integer behavior.
+            // Fixed floats keep the JS evaluation/rounding path (negative and
+            // fractional exponents, and non-exact float powers).
             if (name === "^") {
               const space = leftSpace ?? rightSpace;
               if (
@@ -985,6 +987,16 @@ export class Interpreter {
                   throw new LanguageError("integer overflow", undefined, {
                     code: "E_OVERFLOW",
                   });
+                return this.check(space, valLiteral(result));
+              }
+              if (
+                space &&
+                (space.numeric === "float32" || space.numeric === "float64")
+              ) {
+                let result = op(numeric(a), numeric(b));
+                if (space.numeric === "float32") result = Math.fround(result);
+                if (!Number.isFinite(result))
+                  throw new LanguageError("result exceeds safe numeric range");
                 return this.check(space, valLiteral(result));
               }
               const left = asNumeric(a),
@@ -1012,10 +1024,15 @@ export class Interpreter {
                   undefined,
                   { code: "E_NO_METHOD" },
                 );
-              // Mixed fixed + NumericValue: the exact operand must fit the fixed format.
+              // Mixed fixed + NumericValue: the exact operand must fit the fixed
+              // format, including newly enabled mixed floating `/`.
               if (
                 isFixedNumericKind(resultKind) &&
-                (name === "+" || name === "-" || name === "*" || name === "%")
+                (name === "+" ||
+                  name === "-" ||
+                  name === "*" ||
+                  name === "%" ||
+                  name === "/")
               ) {
                 if (
                   isFixedNumericKind(leftKind) &&
@@ -1106,10 +1123,12 @@ export class Interpreter {
               ) {
                 let result = op(numeric(a), numeric(b));
                 if (resultKind === "float32") result = Math.fround(result);
-                const value = checked(result);
+                if (!Number.isFinite(result))
+                  throw new LanguageError("result exceeds safe numeric range");
+                // Float results may be integer-valued beyond MAX_SAFE_INTEGER.
                 return this.check(
                   this.primitives.get(fixedNumericTypeName(resultKind))!,
-                  value,
+                  valLiteral(result),
                 );
               }
               const exact = exactArithmetic(name, leftExact, rightExact);
@@ -1121,9 +1140,11 @@ export class Interpreter {
                   : rationalToNumber(exact);
               if (!Number.isFinite(rounded))
                 throw new LanguageError("result exceeds safe numeric range");
+              // Round once into the float format; do not reject integer-valued
+              // magnitudes at or above 2^53 (they remain finite Float64 values).
               return this.check(
                 this.primitives.get(fixedNumericTypeName(resultKind))!,
-                checked(rounded),
+                valLiteral(rounded),
               );
             }
             throw new LanguageError("expected a number");
@@ -3547,10 +3568,12 @@ export class Interpreter {
       );
     if (candidate.arities.length > 1) {
       const prior = candidate;
+      const appliedValues = positionalArgs.map((e) => e.value);
       const next: Native = {
         ...candidate,
         id: nextId++,
         arities: candidate.arities.slice(1),
+        applied: [...(candidate.applied ?? []), ...appliedValues],
         test: (xs) =>
           xs.length === candidate.arities[1] &&
           xs.every((e, i) => e.label === "_" + (i + 1)),
