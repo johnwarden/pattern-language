@@ -25,7 +25,7 @@ end
 ```
 
 `alias = Rectangle` stores an existing type value; it is not another declaration.
-Kind constructors such as `ConcreteType(...)` and `AbstractType(...)` are the
+Kind constructors such as `Struct(...)` and `Pattern(...)` are the
 ordinary data forms of those descriptors; see [type values](type-values.md).
 
 Retired alternate spellings (`t = type …`, `def Name type …`, and
@@ -39,7 +39,7 @@ cases.
 Retiring `def` as a type-declaration spelling does not ban Type as a parameter
 or result. [Type values](type-values.md) already contracts ordinary functions
 that take and return Type, including building descriptors with
-`ConcreteType(...)`. The old sketch `def makeBox(t :: Type) concrete Box(t)` was
+`Struct(...)`. The old sketch `def makeBox(t :: Type) concrete Box(t)` was
 a confused hybrid of declaration syntax and computation; the approved form is an
 ordinary function body:
 
@@ -50,10 +50,12 @@ test "Ordinary functions may take and return Type values"
   assert keep(Rectangle) == Rectangle
 end
 
-todo test "A Type parameter builds a concrete Box descriptor"
-  def makeBox(T :: Type) ConcreteType(Box(T))
+test "A Type parameter builds a concrete Box descriptor"
+  def makeBox(T :: Type) Struct(Box(T))
   saved = makeBox(String)
-  assert saved == ConcreteType(Box(String))
+  assert saved == Struct(Box(String))
+  assert saved == parse(Type)("Struct(Box(String))")
+  expect toString(Type)(saved) is "Struct(Box(String))" :: String
 end
 ```
 

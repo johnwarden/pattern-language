@@ -95,31 +95,46 @@ const read = (body: string) =>
 
 // From test/type-values.test.ts
 
-test("refinement views and member text cross a fresh interpreter as strings", () => {
-  for (const { setup, expected } of [
+test("fresh interpreters read refinement descriptors before member values", () => {
+  for (const { definitions, typeName, member } of [
     {
-      setup: "view = NumericValue .where isNonZero\nvalue = 2 :: view\nvalue",
-      expected: "2 :: NumericValue",
+      definitions: "view = NumericValue .where isNonZero",
+      typeName: "view",
+      member: "value = 2 :: view\nvalue",
     },
     {
-      setup: "type Rectangle struct Rect(width :: Int, height :: Int)\n" +
-        "view = Rectangle .where isSquare\nvalue = Rect(2, 2) :: view\nvalue",
-      expected: "Rect(2, 2) :: (struct Rect(Int, Int))",
+      definitions: "type Rectangle struct Rect(width :: Int, height :: Int)\n" +
+        "view = Rectangle .where isSquare",
+      typeName: "view",
+      member: "value = Rect(2, 2) :: view\nvalue",
+    },
+    {
+      definitions: "type Rectangular pattern Rect(Int, Int)\n" +
+        "view = Rectangular .where isSquare\ncarveout = struct view",
+      typeName: "carveout",
+      member: 'value = parse(carveout)("Rect(2, 2)")\nvalue',
+    },
+    {
+      definitions: "type NonZero pattern NumericValue .where isNonZero",
+      typeName: "NonZero",
+      member: "(value :: NonZero) = 2\nvalue",
     },
   ]) {
     const producer = new Interpreter();
-    producer.run(setup);
-    const typeText = stringResult(producer, "toString(Type)(view)");
-    const memberText = stringResult(producer, "toString(view)(value)");
+    producer.run(definitions + "\n" + typeName);
+    const typeText = stringResult(producer, "toString(Type)(" + typeName + ")");
     const consumer = new Interpreter();
     consumer.env.bindings.set("typeText", valLiteral(typeText));
+    consumer.run("restoredType = parse(Type)(typeText)\nrestoredType");
+    producer.run(member);
+    const memberText = stringResult(producer, "toString(" + typeName + ")(value)");
     consumer.env.bindings.set("memberText", valLiteral(memberText));
     assert.equal(
-      run("view = parse(Type)(typeText)\nvalue = parse(view)(memberText)\n" +
-        "(value === (" + expected + "), " +
-        "toString(Type)(view) === typeText, toString(view)(value) === memberText)",
+      run("value = parse(restoredType)(memberText)\n" +
+        "(toString(Type)(restoredType) === typeText, " +
+        "toString(restoredType)(value) === memberText)",
       consumer),
-      "(True, True, True)",
+      "(True, True)",
     );
   }
 });

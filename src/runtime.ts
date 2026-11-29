@@ -60,6 +60,7 @@ import {
 import {
   valueText,
   parseValueText,
+  decodeValueSyntax,
   sourceText,
   typeExpressionText,
 } from "./value-text.ts";
@@ -2146,20 +2147,56 @@ export class Interpreter {
       : single(this.evaluate(n.head, env), "function head");
     const unique = this.uniqueClosure(fn);
     const wherePartial = this.wherePredicatePack(fn);
-    const args = wherePartial
-      ? this.evaluateWherePredicate(n.body, env)
-      : this.evaluateFields(
-          n.body,
-          env,
-          unique
-            ? this.expectedFieldsFromPattern(
-                unique.parameters[0] ?? [],
-                unique.env,
-              )
-            : [],
-        );
+    const descriptor = this.descriptorPatternPack(fn, n.body, env);
+    const args =
+      descriptor ??
+      (wherePartial
+        ? this.evaluateWherePredicate(n.body, env)
+        : this.evaluateFields(
+            n.body,
+            env,
+            unique
+              ? this.expectedFieldsFromPattern(
+                  unique.parameters[0] ?? [],
+                  unique.env,
+                )
+              : [],
+          ));
     this.recordOperands(n, args);
     return this.invoke(fn, args, env);
+  }
+  /** Kind constructors interpret their pattern field without running its code. */
+  private descriptorPatternPack(
+    fn: Value,
+    body: Field<Syntax>[],
+    env: Scope,
+  ): Field<Value>[] | undefined {
+    const value = unwrap(fn);
+    const constructor =
+      value.kind === "overload" && value.candidates.length === 1
+        ? value.candidates[0]
+        : value;
+    if (
+      constructor.kind !== "native" ||
+      !["Type", "Struct"].includes(constructor.name) ||
+      constructor.arities.length !== 1 ||
+      body.length !== 1 ||
+      body[0].label !== "_1"
+    )
+      return;
+    const input = body[0].value;
+    // Explicit quotation has its own established interpolation/evaluation rules.
+    if (input.kind === "typedQuote" || input.kind === "template") return;
+    return singleton(
+      decodeValueSyntax(input, this.textDomain(env), {
+        patternData: true,
+        patternValue: (node) => {
+          const binding = (lexicalScopes.get(node) ?? env).get(node.name);
+          if (!binding || !("kind" in binding)) return;
+          return unwrap(binding);
+        },
+      }),
+    );
   }
   /** The second pack of where(T)(p) designates Predicate from a bare name. */
   private wherePredicatePack(fn: Value): boolean {

@@ -430,6 +430,185 @@ test "Descriptor inspection binds the typed pattern field"
   assert copy === t
   expect t(2) fails "E_NOT_CALLABLE"
 end
+
+test "Direct Struct fields and parse(Type) use the same descriptor grammar"
+  descriptor = Struct(Rect(Int))
+  assert descriptor === parse(Type)("Struct(Rect(Int64))")
+  expect toString(Type)(descriptor) is "Struct(Rect(Int64))" :: String
+end
+
+test "Type parameters and bound refinements preserve NumericValue Box fields"
+  refined = NumericValue .where isNonZero
+  def makeBox(T :: Type) Struct(Box(T))
+  descriptor = makeBox(refined)
+
+  assert descriptor === Struct(Box(refined))
+  assert descriptor === Struct(Box(NumericValue .where isNonZero))
+  assert descriptor === (struct Box(refined))
+  assert descriptor === parseLocal(Type)("Struct(Box(refined))")
+  expect toString(Type)(descriptor) is "Struct(Box(NumericValue .where isNonZero))" :: String
+  box = Box(2) :: descriptor
+  member = match box
+    Box(value) -> value
+  end
+  expect member is 2 :: NumericValue
+  assert parse(descriptor)(toString(descriptor)(box)) === box
+  assert not((Box(0) :: Expression) .matches descriptor)
+end
+
+test "Type parameters preserve the concrete format of refined Box fields"
+  refined = Int64 .where isNonZero
+  def makeBox(T :: Type) Struct(Box(T))
+  descriptor = makeBox(refined)
+  expect toString(Type)(descriptor) is "Struct(Box(Int64 .where isNonZero))" :: String
+  box = Box(2 :: Int64) :: descriptor
+  member = match box
+    Box(value) -> value
+  end
+  expect member is 2 :: Int64
+  assert parse(Type)(toString(Type)(descriptor)) === descriptor
+  assert parse(descriptor)(toString(descriptor)(box)) === box
+end
+
+test "Type parameters preserve concrete Rectangle identity in refined Box fields"
+  type Rectangle struct Rect(width :: Int, height :: Int)
+  refined = Rectangle .where isSquare
+  def makeBox(T :: Type) Struct(Box(T))
+  descriptor = makeBox(refined)
+  assert descriptor === Struct(Box(refined))
+  assert descriptor === Struct(Box(Rectangle .where isSquare))
+  assert descriptor === (struct Box(refined))
+  box = Box(Rect(2, 2) :: Rectangle) :: descriptor
+  member = match box
+    Box(value) -> value
+  end
+  expect member is Rect(2, 2) :: Rectangle
+  assert parse(Type)(toString(Type)(descriptor)) === descriptor
+  assert parse(descriptor)(toString(descriptor)(box)) === box
+  expect parse(descriptor)("Box(Rect(2, 3))") fails "E_REFINEMENT_FAILED"
+end
+
+test "Refined facet aliases and inline fields preserve their explicit base pattern"
+  type Rectangular pattern Rect(Int, Int)
+  type Rectangle struct Rect(width :: Int, height :: Int)
+  refined = Rectangular .where isSquare
+  def makeBox(T :: Type) Struct(Box(T))
+  descriptor = makeBox(refined)
+  assert descriptor === Struct(Box(refined))
+  assert descriptor === Struct(Box(Rectangular .where isSquare))
+  assert descriptor === (struct Box(refined))
+  expect toString(Type)(descriptor) is "Struct(Box(Pattern(Rect(Int64, Int64)) .where isSquare))" :: String
+  box = Box(Rect(2, 2) :: Rectangle) :: descriptor
+  member = match box
+    Box(value) -> value
+  end
+  expect member is Rect(2, 2) :: Rectangle
+  assert parse(Type)(toString(Type)(descriptor)) === descriptor
+  assert parse(descriptor)(toString(descriptor)(box)) === box
+  expect parse(descriptor)("Box(Rect(2, 3) :: Struct(Rect(Int64, Int64)))") fails "E_REFINEMENT_FAILED"
+end
+
+test "Refined union aliases and inline fields preserve their concrete members"
+  type Numbers pattern Int64 | Float64
+  refined = Numbers .where isNonZero
+  def makeBox(T :: Type) Struct(Box(T))
+  descriptor = makeBox(refined)
+  assert descriptor === Struct(Box(refined))
+  assert descriptor === Struct(Box(Numbers .where isNonZero))
+  assert descriptor === (struct Box(refined))
+  expect toString(Type)(descriptor) is "Struct(Box(UnionType(Float64, Int64) .where isNonZero))" :: String
+  box = Box(2 :: Int64) :: descriptor
+  member = match box
+    Box(value) -> value
+  end
+  expect member is 2 :: Int64
+  assert parse(Type)(toString(Type)(descriptor)) === descriptor
+  assert parse(descriptor)(toString(descriptor)(box)) === box
+  expect parse(descriptor)("Box(0 :: Int64)") fails "E_REFINEMENT_FAILED"
+end
+
+test "UnionType members retain refinement descriptors in local and nested reading"
+  view = NumericValue .where isNonZero
+  native = UnionType(view)
+  local = parseLocal(Type)("UnionType(view)")
+  descriptor = Struct(Box(UnionType(view)))
+  assert local === native
+  assert descriptor === Struct(Box(native))
+  assert descriptor === Struct(Box(UnionType(Pattern(NumericValue .where isNonZero))))
+  expect toString(Type)(local) is "UnionType(Pattern(NumericValue .where isNonZero))" :: String
+  expect toString(Type)(descriptor) is "Struct(Box(UnionType(Pattern(NumericValue .where isNonZero))))" :: String
+  value = parse(descriptor)("Box(2)")
+  member = match value
+    Box(n) -> n
+  end
+  expect member is 2 :: NumericValue
+  assert parse(descriptor)(toString(descriptor)(value)) === value
+  expect parse(descriptor)("Box(0)") fails "E_REFINEMENT_FAILED"
+end
+
+test "Explicit Struct around a Type parameter gives a refined field its own boundary"
+  refined = NumericValue .where isNonZero
+  def makeCarve(T :: Type) Struct(T)
+  carve = makeCarve(refined)
+  assert carve === Struct(NumericValue .where isNonZero)
+  descriptor = Struct(Box(Struct(refined)))
+  assert descriptor !== Struct(Box(refined))
+  expect toString(Type)(descriptor) is "Struct(Box(Struct(NumericValue .where isNonZero)))" :: String
+  box = Box(2) :: descriptor
+  member = match box
+    Box(value) -> value
+  end
+  expect member is 2 :: carve
+  assert parse(descriptor)(toString(descriptor)(box)) === box
+end
+
+test "Nested Struct descriptors consume a closed facet shape before wrapping"
+  type Rectangular pattern Rect(Int, Int)
+  type Rectangle struct Rectangular
+  type Wrapped struct Rectangle
+  direct = Struct(Struct(Rectangular))
+  assert Rectangle === Struct(Rectangular)
+  assert Wrapped === direct
+  assert direct === Struct(Struct(Facet(Rect(Int64, Int64))))
+  assert Rectangle === parse(Type)("Struct(Facet(Rect(Int64, Int64)))")
+  assert direct === parse(Type)("Struct(Struct(Facet(Rect(Int64, Int64))))")
+  expect toString(Type)(direct) is "Struct(Struct(Rect(Int64, Int64)))" :: String
+  assert parse(Type)(toString(Type)(direct)) === direct
+end
+
+test "Nested Struct descriptors consume an abstract union shape before wrapping"
+  type Choice pattern Int64 | String
+  type ConcreteChoice struct Choice
+  type WrappedChoice struct ConcreteChoice
+  direct = Struct(Struct(Choice))
+  assert ConcreteChoice === Struct(Choice)
+  assert WrappedChoice === direct
+  assert direct === Struct(Struct(UnionType(Int64, String)))
+  assert ConcreteChoice === parse(Type)("Struct(UnionType(Int64, String))")
+  assert direct === parse(Type)("Struct(Struct(UnionType(Int64, String)))")
+  expect toString(Type)(direct) is "Struct(Struct(Int64 | String))" :: String
+  assert parse(Type)(toString(Type)(direct)) === direct
+end
+
+test "Direct Struct fields interpret constructor data without calling user code"
+  def probe(n :: NumericValue) 1 / 0
+  descriptor = Struct(probe(7))
+  assert descriptor === parse(Type)("Struct(probe(7))")
+  expect toString(Type)(descriptor) is "Struct(:probe(7))" :: String
+end
+
+todo test "Direct Pattern fields interpret constructor data without calling user code"
+  def probe(n :: NumericValue) 1 / 0
+  descriptor = Pattern(probe(7))
+  assert descriptor === parse(Type)("Pattern(probe(7))")
+end
+
+test "Direct and parsed descriptors reject nested captures and defaults"
+  expect Struct(Rect(Struct(Box(item :: Int64)))) fails "E_TYPE_DESCRIPTION"
+  expect parse(Type)("Struct(Rect(Struct(Box(item :: Int64))))") fails "E_TYPE_DESCRIPTION"
+  expect Struct(Rect(value: Int64 = 1)) fails "E_TYPE_DESCRIPTION"
+  expect parse(Type)("Struct(Rect(value: Int64 = 1))") fails "E_TYPE_DESCRIPTION"
+end
 ```
 
 Functions can take and return descriptors. For example,
@@ -1280,9 +1459,18 @@ The canonical printer uses constructor-head spellings that preserve the
 same pattern when read back.
 
 ```pattern
-todo test "Canonical recursive type text preserves a reference across a struct boundary"
+test "Canonical recursive type text preserves a reference across a struct boundary"
   t = Struct(Recursive(:Leaf | Node(Struct(:Empty | Some(Recur(0))))))
+  expect toString(Type)(t) is "Struct(Recursive(:Leaf | Node(Struct(:Empty | Some(Recur(0))))))" :: String
   assert parse(Type)(toString(Type)(t)) === t
+end
+
+test "Authored recursive descriptor text reconstructs its independent type"
+  text = "Struct(Recursive(:Leaf | Node(Struct(:Empty | Some(Recur(0))))))"
+  restored = parse(Type)(text)
+  independent = Struct(Recursive(:Leaf | Node(Struct(:Empty | Some(Recur(0))))))
+  assert restored === independent
+  assert toString(Type)(restored) == text
 end
 ```
 

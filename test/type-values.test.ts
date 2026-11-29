@@ -35,6 +35,51 @@ test("type values construct, destructure, and rebuild using ordinary patterns", 
   );
 });
 
+test("native constructor aliases retain inert pattern-field interpretation", () => {
+  const interpreter = new Interpreter();
+  interpreter.env.bindings.set(
+    "constructorAlias",
+    interpreter.env.visible("Struct")[0],
+  );
+  assert.equal(
+    displayResults(
+      interpreter.run(
+        "def probe(n) 1 / 0\n" +
+          "t = constructorAlias(Recursive(:Leaf | Node(Struct(:Empty | Some(Recur(0))))))\n" +
+          "(parse(Type)(toString(Type)(t)) == t," +
+          'constructorAlias(probe(1)) == parse(Type)("Struct(probe(1))"))',
+      ),
+    ),
+    "(True, True)",
+  );
+  for (const source of [
+    "constructorAlias()",
+    "constructorAlias(String, String)",
+    "constructorAlias(pattern: String)",
+  ])
+    assert.throws(
+      () => interpreter.run(source),
+      (error: unknown) =>
+        error instanceof LanguageError &&
+        error.diagnostic.code === "E_NO_METHOD",
+    );
+});
+
+test("direct recursive descriptor text reconstructs in a fresh interpreter", () => {
+  const descriptor =
+    "Struct(Recursive(:Leaf | Node(Struct(:Empty | Some(Recur(0))))))";
+  const text = unwrap(
+    single(new Interpreter().run("toString(Type)(" + descriptor + ")")),
+  );
+  if (text.kind !== "literal" || typeof text.value !== "string")
+    throw new Error("expected descriptor text");
+  const consumer = transfer(text.value);
+  const reprinted = unwrap(
+    single(consumer.run("toString(Type)(parse(Type)(text))")),
+  );
+  assert.deepEqual(reprinted, text);
+});
+
 test("equal structural types have equal global text across names and capture names", () => {
   assert.equal(
     run(
@@ -252,4 +297,3 @@ test("capture names do not create constraints across mutually exclusive alternat
     "True",
   );
 });
-
