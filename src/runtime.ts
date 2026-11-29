@@ -717,6 +717,66 @@ export class Interpreter {
       },
     };
   }
+  /** Classify existing callables by their input patterns, without running them. */
+  private isPolymorphicValue(value: Value): boolean {
+    value = unwrap(value);
+    if (value.kind === "overload")
+      return (
+        value.candidates.length > 1 ||
+        value.candidates.some((candidate) => this.isPolymorphicValue(candidate))
+      );
+    if (value.kind !== "closure" || value.macro) return false;
+    const abstractType = (
+      type: TypeValue,
+      seen = new Set<TypeValue>(),
+    ): boolean => {
+      if (seen.has(type)) return false;
+      seen.add(type);
+      // A written singleton union is abstract even when it needs no storage box.
+      return !!(
+        type.packaged ||
+        type.facet ||
+        type.unionMembers ||
+        (type.baseType && abstractType(type.baseType, seen))
+      );
+    };
+    const abstractInput = (pattern: Pattern<Value>): boolean => {
+      switch (pattern.kind) {
+        case "any":
+          return true;
+        case "ref":
+          // A concrete input remains one concrete domain even if its fields
+          // contain abstract slots. Do not inspect past that type boundary.
+          return (
+            pattern.referent?.kind === "type" && abstractType(pattern.referent)
+          );
+        case "capture":
+        case "map":
+        case "label":
+        case "row":
+        case "repeat":
+          return abstractInput(pattern.pattern);
+        case "fields":
+        case "sequence":
+          return pattern.parts.some(abstractInput);
+        case "union":
+          return !!pattern.preserveSpace || pattern.choices.some(abstractInput);
+        case "node":
+          return abstractInput(pattern.head) || abstractInput(pattern.body);
+        case "postfix":
+          return (
+            abstractInput(pattern.operator) || abstractInput(pattern.operand)
+          );
+        case "reader":
+          return !!pattern.inputPattern && abstractInput(pattern.inputPattern);
+        case "test":
+          return false;
+      }
+    };
+    return value.parameters.some((pack) =>
+      abstractInput(this.compiler(value.env, false).fields(pack)),
+    );
+  }
   private builtins(schemaBootstrap = false): Scope {
     const scope = new Scope();
     for (const [name, predicate] of Object.entries({
@@ -792,6 +852,17 @@ export class Interpreter {
       });
       this.primitives.set(name, scope.bindings.get(name) as TypeValue);
     }
+    // Bounded recognition over the bootstrap callable representation. Portable
+    // function/group data and text remain separate work; this is not a new atom.
+    scope.bindings.set("PolymorphicValue", {
+      kind: "type",
+      name: "PolymorphicValue",
+      key: "bootstrap:PolymorphicValue",
+      pattern: () => ({
+        ...test("PolymorphicValue", (value) => this.isPolymorphicValue(value)),
+        identity: ["callable", "polymorphic"],
+      }),
+    });
     if (schemaBootstrap) {
       // Schema evaluation skips the prelude, so install the same four-class
       // Symbol union the prelude defines. Do not treat the name as reserved.

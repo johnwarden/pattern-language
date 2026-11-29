@@ -61,11 +61,23 @@ test "Float and Float64 are the same type descriptor"
   assert Float === Float64
 end
 
-todo test "A function over Int is not a PolymorphicValue"
+todo test "An ordinary UpperCamel binding aliases a concrete type value"
+  Integer = Int64
+  assert Integer === Int64
+end
+
+test "A function over Int is not a PolymorphicValue"
   f = (x :: Int) -> x
   assert not(f .matches PolymorphicValue)
 end
 ```
+
+[Callable classification controls](../tests/specification/callable-classification.test)
+also cover ordinary aliases of concrete types and written abstract input domains,
+including single-member patterns and abstract refinements. These cases do not
+compare a single-member abstract descriptor with its member.
+The UpperCamel binding case separately tracks source alias creation; the
+preinstalled `Int` and `Float` bindings do not establish that behavior.
 
 | Family | Proposed domain | Initial scope |
 | --- | --- | --- |
