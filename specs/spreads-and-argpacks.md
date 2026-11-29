@@ -507,7 +507,7 @@ test "C20 row capture and spreading are mirror images (bootstrap spelling)"
     (y == x)
   end
 
-  todo expect
+  expect
     type Matrix concrete [
       cells... :: Float32**
       ...
@@ -555,7 +555,7 @@ test "C20 row capture and spreading are mirror images (bootstrap spelling)"
     )
   end
 
-  todo expect
+  expect
     type Matrix concrete [
       cells... :: Float32**
       ...
@@ -603,7 +603,7 @@ test "C20 row capture and spreading are mirror images (bootstrap spelling)"
     )
   end
 
-  todo assert
+  assert
     type Matrix concrete [
       cells... :: Float32**
       ...

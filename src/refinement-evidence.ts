@@ -217,6 +217,28 @@ export function matchesCheck(
 }
 
 /**
+ * Definition bodies may still hold surface `assert condition` sequences before
+ * AssertStatement elaboration. Recognize both shapes.
+ */
+export function surfaceAssert(
+  n: Syntax,
+): { condition: Syntax } | undefined {
+  if (n.kind === "form" && n.name === "AssertStatement") {
+    const condition = n.captures.get("condition")?.fields[0]?.value;
+    if (condition) return { condition };
+    return;
+  }
+  if (n.kind !== "sequence" || n.items.length < 2) return;
+  const head = n.items[0];
+  if (head.kind !== "symbol" || head.quoted || head.name !== "assert") return;
+  if (n.items.length === 2) return { condition: n.items[1] };
+  // Spaced operands after assert: treat the remainder as one sequence condition.
+  return {
+    condition: { kind: "sequence", items: n.items.slice(1), span: n.span },
+  };
+}
+
+/**
  * Definition bodies may still hold surface `if cond … else …` sequences
  * before IfExpression elaboration. Recognize both shapes.
  */
@@ -318,6 +340,26 @@ export function checkBodyEvidence(options: {
     walk(branch.consequent, evidence, bound, runtimeNames, new Scope(scope));
     walk(branch.alternative, evidence, bound, runtimeNames, new Scope(scope));
   };
+  const walkAssert = (
+    condition: Syntax,
+    evidence: EvidenceMap,
+    bound: Set<string>,
+    runtimeNames: RuntimeNames,
+    scope: Scope,
+  ) => {
+    walk(condition, evidence, bound, runtimeNames, scope);
+    // An assert always stops execution on failure, so a `.matches` check
+    // establishes evidence for later statements in this scope.
+    const check = matchesCheck(condition);
+    if (!check) return;
+    let type: TypeValue | undefined;
+    try {
+      type = resolveType(check.type, scope);
+    } catch {
+      type = undefined;
+    }
+    if (type) addEvidence(evidence, check.subject.name, predicatesOfType(type));
+  };
   const walk = (
     n: Syntax,
     evidence: EvidenceMap,
@@ -333,6 +375,11 @@ export function checkBodyEvidence(options: {
       n.kind === "template"
     )
       return;
+    const assertion = surfaceAssert(n);
+    if (assertion) {
+      walkAssert(assertion.condition, evidence, bound, runtimeNames, scope);
+      return;
+    }
     if (n.kind === "form") {
       const branch = surfaceIf(n);
       if (branch) {

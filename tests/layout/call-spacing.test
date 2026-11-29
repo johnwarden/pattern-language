@@ -29,8 +29,8 @@ end
 test "A wholly parenthesized keyword operand is a syntax error"
   expect parse(Code)("if (x)") fails "a keyword operand cannot be a single parenthesized group"
   expect parse(Code)("if ((1 + 2) == 3)") fails "a keyword operand cannot be a single parenthesized group"
-  expect parse(Code)("assert (x)") fails "a term cannot be followed by a spaced '('"
-  expect parse(Code)("assert ((1 + 2) == 3)") fails "a term cannot be followed by a spaced '('"
+  expect parse(Code)("assert (x)") fails "a keyword operand cannot be a single parenthesized group"
+  expect parse(Code)("assert ((1 + 2) == 3)") fails "a keyword operand cannot be a single parenthesized group"
 end
 
 test "type form versus type call"

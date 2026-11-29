@@ -217,7 +217,9 @@ including for a base-typed binding whose value is statically known (for
 example `a = 1` passed to `def f(x :: Int32) x`). Bindings, arguments,
 fields, and expression ascriptions use this rule. Explicit checks,
 assertions, and specified result guarantees can supply evidence for runtime
-values. See [refinement evidence](../specs/refinement-evidence.md). A failed
+values. Every language `assert` is always checked and grants evidence; there
+is no unchecked or disabled assert form. See
+[refinement evidence](../specs/refinement-evidence.md). A failed
 constant predicate reports `E_REFINEMENT_FAILED`; missing evidence for a
 runtime value reports `E_NO_METHOD`. Missing evidence is a checking failure,
 not proof of nonmembership. A sole function over a refinement is allowed and

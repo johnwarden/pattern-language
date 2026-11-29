@@ -58,6 +58,7 @@ def StructTypeExpression type :struct pattern :: PatternBody
 def PatternTypeExpression type :pattern pattern :: PatternBody
 def UnionTypeExpression type :unionType pattern :: PatternBody
 def IfExpression type :if condition :: Expression consequent :: Body :else alternative :: Body
+def AssertStatement type :assert condition :: Expression
 def MatchExpression type :match subject :: Expression arms :: Arms`;
 const syntaxAdapter: Adapter<Syntax> = {
   source: (fields) => fields.map((f) => normal(f.value)).join(" "),
