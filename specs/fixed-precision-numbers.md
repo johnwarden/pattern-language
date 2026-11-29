@@ -495,6 +495,7 @@ end
 test "Fixed-width integer types designate exact integers in range"
   expect 2147483647 :: Int32 is 2147483647 :: Int32
   expect 0.5 :: Int32 fails "E_NOT_EXACTLY_REPRESENTABLE"
+  expect 0.5 :: Int fails "E_NOT_EXACTLY_REPRESENTABLE"
   expect (-1) :: UInt64 fails "E_NOT_EXACTLY_REPRESENTABLE"
   expect 18446744073709551615 :: UInt64 is 0xFFFFFFFFFFFFFFFF :: UInt64
   expect (20 :: Int32) + (22 :: Int32) is 42 :: Int32
@@ -506,6 +507,8 @@ test "Fixed-width integer formats do not truncate on /"
   todo expect (5 :: Int32) / (2 :: Int32) is 5/2 :: Ratio64
   legacy expect (5 :: Int64) / (2 :: Int64) fails "E_NO_METHOD"
   todo expect (5 :: Int64) / (2 :: Int64) is 5/2 :: Ratio128
+  legacy expect (5 :: Int) / (2 :: Int) fails "E_NO_METHOD"
+  todo expect (5 :: Int) / (2 :: Int) is 5/2 :: Ratio128
   legacy expect (5 :: UInt64) / (2 :: UInt64) fails "E_NO_METHOD"
   todo expect (5 :: UInt64) / (2 :: UInt64) is 5/2 :: Ratio128
 end
