@@ -31,6 +31,7 @@ test "A constrained closed facet supplies a concrete struct recipe"
   type Square struct view
   plain = struct view
   native = Struct(view)
+  direct = Struct(Rect(Int64, Int64) .where isSquare)
   compatibility = Type(view)
   authored = parse(Type)("Struct(Rect(Int64, Int64) .where isSquare)")
   expanded = parse(Type)("Struct(Pattern(Rect(Int64, Int64)) .where isSquare)")
@@ -39,6 +40,7 @@ test "A constrained closed facet supplies a concrete struct recipe"
   assert Square === authored
   assert plain === authored
   assert native === authored
+  assert direct === authored
   assert compatibility === authored
   assert expanded === authored
   assert restored === plain
@@ -46,6 +48,7 @@ test "A constrained closed facet supplies a concrete struct recipe"
   value = parse(plain)("Rect(2, 2)")
   assert parse(Square)("Rect(2, 2)") === value
   assert parse(native)("Rect(2, 2)") === value
+  assert parse(direct)("Rect(2, 2)") === value
   assert parse(compatibility)("Rect(2, 2)") === value
   assert parse(authored)("Rect(2, 2)") === value
   assert parse(expanded)("Rect(2, 2)") === value

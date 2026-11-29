@@ -638,11 +638,18 @@ export function descriptionPattern(
           if (!facet && pattern.kind === "map" &&
             Array.isArray(pattern.identity) && pattern.identity[0] === "predicate")
             pattern = structShape(pattern);
+          const atom = bare(input);
+          const abstractInput =
+            atom.kind === "type"
+              ? !!(atom.facet || atom.unionMembers)
+              : atom.kind === "term" &&
+                atom.head.kind === "symbol" &&
+                ["Facet", "UnionType"].includes(atom.head.name);
+          if (!facet && abstractInput) pattern = structShape(pattern);
           if (!facet && isOpenPattern(pattern))
             return failure(
               "open patterns describe a Facet, not a concrete Type",
             );
-          const atom = bare(input);
           const primitive =
             atom.kind === "symbol"
               ? primitiveAtoms.has(atom.name)

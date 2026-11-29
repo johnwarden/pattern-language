@@ -29,7 +29,15 @@ import {
   numericFromSyntax,
 } from "./values.ts";
 import { typeIdentity } from "./type-descriptor.ts";
-import { typeData, typeDescription, wrapType, sym, lit } from "./type-data.ts";
+import {
+  typeData,
+  typeDescriptorData,
+  typeDescription,
+  typeReferenceData,
+  wrapType,
+  sym,
+  lit,
+} from "./type-data.ts";
 import { isInfixApplication } from "./application-format.ts";
 import { infixPunctuation } from "./lexical.ts";
 import { isPredicateCase } from "./refinement-evidence.ts";
@@ -761,7 +769,37 @@ export function parseValueText(
   if (numeric && !typeExpected) return valLiteral(numeric);
   const forms = layoutForms?.size ? layoutForms : emptyLayoutForms();
   const structural = !!(layoutForms?.size || layoutForms?.structural);
-  let tree = parseSurface(text, source.name, { layoutForms: forms });
+  const tree = parseSurface(text, source.name, { layoutForms: forms });
+  try {
+    return decodeValueSyntax(tree, domain, { typeExpected, structural });
+  } catch (error) {
+    if (error instanceof LanguageError) {
+      error.diagnostic.primary ??= tree.span;
+      if (error.diagnostic.primary)
+        error.diagnostic.primary = { ...error.diagnostic.primary, source };
+    }
+    throw error;
+  }
+}
+
+/** Interpret the same inert data grammar for text readers and constructor fields. */
+export function decodeValueSyntax(
+  tree: Syntax,
+  domain: TextDomain,
+  {
+    typeExpected = false,
+    structural = false,
+    patternData = false,
+    patternValue,
+  }: {
+    typeExpected?: boolean;
+    structural?: boolean;
+    patternData?: boolean;
+    patternValue?: (
+      node: Extract<Syntax, { kind: "symbol" }>,
+    ) => Value | undefined;
+  } = {},
+): Value {
   if (tree.kind === "block" && tree.lines.length === 1) {
     const line = tree.lines[0];
     if (line.kind === "sequence" && line.items.length === 1)
@@ -781,7 +819,7 @@ export function parseValueText(
       return fail("invalid data constructor arguments", n);
     return n.body.map((f) => f.value);
   };
-  function decode(n: Syntax, pattern = false): Value {
+  function decode(n: Syntax, pattern = false, descriptor = false): Value {
     if (++work > 10000) return fail("value exceeds parsing budget", n);
     if (
       pattern &&
@@ -791,7 +829,10 @@ export function parseValueText(
       !(n.kind === "symbol" && primitiveNames.has(n.name))
     ) {
       const alias = domain.localType?.(normal(n));
-      if (alias) return alias;
+      if (alias)
+        return descriptor
+          ? typeDescriptorData(alias)
+          : typeReferenceData(alias);
     }
     if (n.kind === "literal") {
       if (typeof n.value === "string") return lit(n.value);
@@ -799,8 +840,16 @@ export function parseValueText(
       if (!parsed) return fail("malformed numeric source literal", n);
       return valLiteral(parsed);
     }
-    if (n.kind === "quote") return decode(n.value, pattern);
-    if (n.kind === "symbol") return sym(n.name);
+    if (n.kind === "quote")
+      return patternData ? syntaxData(n.value) : decode(n.value, pattern);
+    if (n.kind === "symbol") {
+      const value = pattern && !n.quoted ? patternValue?.(n) : undefined;
+      return value?.kind === "type"
+        ? descriptor
+          ? typeDescriptorData(value)
+          : typeReferenceData(value)
+        : value ?? sym(n.name);
+    }
     if (n.kind === "block" && !pattern && structural) return syntaxData(n);
     if (n.kind === "block" && n.lines.length === 1)
       return decode(n.lines[0], pattern);
@@ -824,6 +873,15 @@ export function parseValueText(
         "expected data; blocks, definitions, quotations, and generic calls are not evaluated by parse",
         n,
       );
+    if (pattern && n.head.kind === "symbol" && n.head.name === "UnionType")
+      return {
+        kind: "term",
+        head: sym("UnionType"),
+        body: n.body.map((field) => ({
+          ...field,
+          value: decode(field.value, true, true),
+        })),
+      };
     if (n.head.kind === "symbol" && n.head.name.startsWith("\0"))
       return fail(
         "interpolation is not allowed in serialized data; encode a literal dollar as $$",
@@ -969,15 +1027,6 @@ export function parseValueText(
       return fail("a serialized interpretation requires a type value", n);
     return value;
   }
-  try {
-    const local = typeExpected ? domain.localType?.(normal(tree)) : undefined;
-    return local ?? decode(tree);
-  } catch (error) {
-    if (error instanceof LanguageError) {
-      error.diagnostic.primary ??= tree.span;
-      if (error.diagnostic.primary)
-        error.diagnostic.primary = { ...error.diagnostic.primary, source };
-    }
-    throw error;
-  }
+  const local = typeExpected ? domain.localType?.(normal(tree)) : undefined;
+  return local ?? decode(tree, patternData);
 }
