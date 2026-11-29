@@ -216,9 +216,10 @@ enum and the meaning of a bare name after `.where` are defined in
 
 The false branch has no nonzero guarantee. After the branches rejoin, a
 use of `y` can rely on the guarantee only if every path reaching that use
-established it. A checked assertion such as `assert y .matches NonZeroFloat`
+established it. An `assert` such as `assert y .matches NonZeroFloat`
 establishes evidence for the following statements because failure stops
-execution. An unchecked or disabled assert establishes no evidence. A match
+execution. Every `assert` is always checked; there is no unchecked or
+disabled form. Absence of an assert grants no evidence. A match
 arm's **guard** is a condition that must succeed before its body runs. If
 the arm binds `n :: Float` and its guard checks `n .matches NonZeroFloat`,
 the body can use `n` as nonzero.
@@ -238,7 +239,7 @@ test "Statements after an if do not keep branch-only evidence"
   fails "E_NO_METHOD"
 end
 
-test "A checked assert establishes refinement evidence for later statements"
+test "An assert establishes refinement evidence for later statements"
   type NZ pattern Float .where isNonZero
   def keep(n :: NZ) n
   def ok(n :: Float)
@@ -249,7 +250,7 @@ test "A checked assert establishes refinement evidence for later statements"
   expect ok(0 :: Float) fails "E_ASSERTION_FAILED"
 end
 
-test "Without a checked assert, refined uses still need evidence"
+test "Without an assert, refined uses still need evidence"
   type NZ pattern Float .where isNonZero
   def keep(n :: NZ) n
   expect
@@ -259,10 +260,6 @@ test "Without a checked assert, refined uses still need evidence"
     "defined"
   fails "E_NO_METHOD"
 end
-
-# Surface syntax for an explicitly disabled / unchecked assert is not decided
-# yet. Until then, the counterpart above records that only a checked assert
-# (failure stops execution) grants evidence; absence of one grants none.
 
 test "A local alias keeps the runtime parameter's missing evidence"
   type NonZeroFloat pattern Float .where isNonZero

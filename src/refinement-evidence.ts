@@ -348,7 +348,7 @@ export function checkBodyEvidence(options: {
     scope: Scope,
   ) => {
     walk(condition, evidence, bound, runtimeNames, scope);
-    // A checked assert stops execution on failure, so a `.matches` check
+    // An assert always stops execution on failure, so a `.matches` check
     // establishes evidence for later statements in this scope.
     const check = matchesCheck(condition);
     if (!check) return;
