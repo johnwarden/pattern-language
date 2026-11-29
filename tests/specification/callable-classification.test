@@ -1,3 +1,10 @@
+test "Bare fixed-format types keep function inputs concrete"
+  integer = (x :: Int64) -> x
+  floating = (x :: Float64) -> x
+  assert not(integer .matches PolymorphicValue)
+  assert not(floating .matches PolymorphicValue)
+end
+
 test "Aliases of concrete types keep function inputs concrete"
   integerType = Int
   floatingType = Float
@@ -56,4 +63,39 @@ test "Classification does not evaluate the function body"
   assert not(concreteInput .matches PolymorphicValue)
   assert abstractInput .matches PolymorphicValue
   assert not(2 .matches PolymorphicValue)
+end
+
+test "The callable classifier is an ordinary type binding"
+  assert PolymorphicValue .matches Type
+  assert :PolymorphicValue .matches UpperCamelSymbol
+end
+
+test "A single concrete named function can be captured without becoming polymorphic"
+  legacy expect
+    def identity(x :: Int) x
+    saved = identity
+    not(saved .matches PolymorphicValue)
+  fails "E_FUNCTION_NOT_VALUE"
+  todo expect
+    def identity(x :: Int) x
+    saved = identity
+    not(saved .matches PolymorphicValue)
+  is True :: Bool
+end
+
+todo test "A single abstract named function can be captured as a polymorphic value"
+  type AbstractInt pattern Int64
+  def identity(x :: AbstractInt) x
+  saved = identity
+  assert saved .matches PolymorphicValue
+  expect saved(2 :: Int) is 2 :: Int64
+end
+
+todo test "A captured overload group retains its concrete callable alternatives"
+  def identity(x :: Int) x
+  def identity(x :: String) x
+  saved = identity
+  assert saved .matches PolymorphicValue
+  expect saved(2 :: Int) is 2 :: Int64
+  expect saved("two") is "two" :: String
 end
