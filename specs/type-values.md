@@ -17,7 +17,7 @@ wrapper. The wrapper has a new concrete type and stores a value of the
 original type inside it.
 
 ```pattern
-todo test "A facet view preserves concrete identity; a struct wrap adds a boundary"
+test "A facet view preserves concrete identity; a struct wrap adds a boundary"
   type Rectangular pattern Rect(Int, Int)
   type Rectangle struct Rect(w :: Int, h :: Int)
   type WrappedRectangle struct Rectangle
@@ -44,7 +44,7 @@ explicit projection to reach the rectangle inside `wrapped`.
 whose field declarations fix different types.
 
 ```pattern
-todo test "A facet with a union field admits different concrete field types"
+test "A facet with a union field admits different concrete field types"
   type NumericReading pattern Reading(Int | Float)
   type IntReading struct Reading(value :: Int)
   type FloatReading struct Reading(value :: Float)
@@ -128,6 +128,164 @@ test "Abstract refinement and concrete carveout both use named predicates"
   (id :: NonZeroId) = 2
   expect n is 2 :: NumericValue
   expect id is 2 :: NonZeroId
+end
+
+test "Concrete refinement recipes preserve their inhabitants through descriptor text"
+  type NonZeroId struct NumericValue .where isNonZero
+  plain = struct NumericValue .where isNonZero
+  direct = Struct(NumericValue .where isNonZero)
+  compatibility = Type(NumericValue .where isNonZero)
+  restored = parse(Type)(toString(Type)(plain))
+
+  assert plain === direct
+  assert NonZeroId === direct
+  assert compatibility === direct
+  assert restored === plain
+  value = parse(plain)("2")
+  assert parse(restored)("2") === value
+  assert parse(NonZeroId)("2") === value
+  assert parse(direct)("2") === value
+  assert parse(compatibility)("2") === value
+  expect parse(plain)("0") fails "E_REFINEMENT_FAILED"
+end
+
+test "A standalone refinement view preserves its base and stays distinct from a carveout"
+  def NonZeroView
+    NumericValue .where isNonZero
+  end
+  type NonZeroId struct NonZeroView
+  restored = parse(Type)(toString(Type)(NonZeroView))
+  authored = parse(Type)("Pattern(NumericValue .where isNonZero)")
+  expect toString(Type)(NonZeroView) is "Pattern(NumericValue .where isNonZero)"
+  assert restored === NonZeroView
+  assert authored === NonZeroView
+  assert Struct(NonZeroView) === NonZeroId
+  assert NonZeroView !== NonZeroId
+  (number :: NonZeroView) = 2
+  assert number === (2 :: NumericValue)
+  text = toString(NonZeroView)(number)
+  assert parse(NonZeroView)(text) === number
+  assert parse(restored)(text) === number
+  assert parse(authored)("2") === number
+  assert toString(restored)(number) === text
+  expect parse(restored)("2") + 2 is 4
+  id = parse(NonZeroId)("2")
+  expect id === number fails "E_INCOMPARABLE_TYPES"
+end
+
+test "Nested refinement aliases supply one concrete carveout recipe"
+  nonzero = NumericValue .where isNonZero
+  positive = nonzero .where isPositive
+  alias = positive
+  type PositiveId struct alias
+  plain = struct alias
+  direct = Struct(alias)
+  compatibility = Type(alias)
+  restored = parse(Type)(toString(Type)(plain))
+
+  assert PositiveId === plain
+  assert direct === plain
+  assert compatibility === plain
+  assert restored === plain
+  value = parse(plain)("2")
+  assert parse(restored)("2") === value
+  assert parse(PositiveId)("2") === value
+  assert parse(direct)("2") === value
+  assert parse(compatibility)("2") === value
+  expect parse(plain)("0") fails "E_REFINEMENT_FAILED"
+  expect parse(plain)("-2") fails "E_REFINEMENT_FAILED"
+end
+
+test "Refinement references preserve their concrete field domains through text"
+  type Rectangle struct Rect(width :: Int, height :: Int)
+  nonzero = NumericValue .where isNonZero
+  square = Rectangle .where isSquare
+  numeric = struct Reading(nonzero)
+  rectangles = struct Reading(square)
+  numericDirect = Struct(Reading(nonzero))
+  rectanglesDirect = Struct(Reading(square))
+  numericRestored = parse(Type)(toString(Type)(numeric))
+  rectanglesRestored = parse(Type)(toString(Type)(rectangles))
+  numericValue = parse(numeric)("Reading(2)")
+  rectangleValue = parse(rectangles)("Reading(Rect(2, 2))")
+
+  assert numericDirect === numeric
+  assert rectanglesDirect === rectangles
+  assert numericRestored === numeric
+  assert rectanglesRestored === rectangles
+  assert parse(numericDirect)("Reading(2)") === numericValue
+  assert parse(rectanglesDirect)("Reading(Rect(2, 2))") === rectangleValue
+  assert parse(numericRestored)("Reading(2)") === numericValue
+  assert parse(rectanglesRestored)("Reading(Rect(2, 2))") === rectangleValue
+  number = match numericValue
+    Reading(n) -> n
+  end
+  rectangle = match rectangleValue
+    Reading(r) -> r
+  end
+  assert number === (2 :: NumericValue)
+  assert rectangle === (Rect(2, 2) :: Rectangle)
+  expect parse(numeric)("Reading(0)") fails "E_REFINEMENT_FAILED"
+  expect parse(rectangles)("Reading(Rect(2, 3))") fails "E_REFINEMENT_FAILED"
+end
+
+test "Explicit carveout wrappers and Int64 wrappers retain their concrete boundaries"
+  type WrappedInt struct Int64
+  integerWrapper = struct Int64
+  restoredInteger = parse(Type)(toString(Type)(Type(Int64)))
+  inner = struct Int64 .where isNonZero
+  wrapped = struct inner
+  twice = Struct(wrapped)
+  restored = parse(Type)(toString(Type)(wrapped))
+  restoredTwice = parse(Type)(toString(Type)(twice))
+
+  assert inner === Struct(Int64 .where isNonZero)
+  assert wrapped === Struct(inner)
+  assert twice === Struct(Struct(inner))
+  assert inner !== (struct Int64)
+  assert WrappedInt === integerWrapper
+  assert integerWrapper === Struct(Int64)
+  assert integerWrapper === Type(Int64)
+  assert integerWrapper !== Int64
+  assert Struct(Struct(Int64)) !== Struct(Int64)
+  integer = parse(integerWrapper)("2")
+  assert parse(WrappedInt)("2") === integer
+  assert parse(restoredInteger)("2") === integer
+  value = parse(inner)("2")
+  (stored :: wrapped) = value
+  assert parse(wrapped)("2") === parse(restored)("2")
+  assert parse(twice)("2") === parse(restoredTwice)("2")
+  projected = match stored
+    (member :: inner) -> member
+  end
+  assert projected === value
+  expect parse(inner)("1.5") fails "E_PATTERN_MISMATCH"
+end
+
+test "A union carveout remains concrete and keeps its selected-arm predicate"
+  view = UnionType(Int64, Float64) .where isNonZero
+  type NonZeroNumber struct view
+  plain = struct view
+  direct = Struct(view)
+  restored = parse(Type)(toString(Type)(plain))
+  restoredView = parse(Type)(toString(Type)(view))
+
+  assert NonZeroNumber === plain
+  assert direct === plain
+  assert restored === plain
+  assert Struct(Box(restoredView)) === Struct(Box(view))
+  expect toString(Type)(plain) is "Struct(UnionType(Float64, Int64) .where isNonZero)"
+  integer = parse(plain)("2 :: Int64")
+  float = parse(plain)("2 :: Float64")
+  assert integer !== float
+  integerText = toString(plain)(integer)
+  floatText = toString(plain)(float)
+  assert parse(restored)(integerText) === integer
+  assert parse(restored)(floatText) === float
+  assert toString(restored)(integer) === integerText
+  assert toString(restored)(float) === floatText
+  expect parse(plain)("0 :: Int64") fails "E_REFINEMENT_FAILED"
+  expect parse(restored)("0 :: Float64") fails "E_REFINEMENT_FAILED"
 end
 ```
 
@@ -435,6 +593,24 @@ test "Bootstrap Type(...) constructors and text still rewrite to Struct(...)"
   assert Type(Rect(Int64)) === Struct(Rect(Int64))
   assert parse(Type)("Type(Rect(Int64))") === Struct(Rect(Int64))
   expect toString(Type)(Type(Int)) is "Struct(Int64)" :: String
+end
+
+test "Bootstrap Type concrete references and nesting agree with Struct"
+  type Sample struct Sample(String)
+
+  assert Type(Sample) === Struct(Sample)
+  assert Type(Type(Sample)) === Struct(Struct(Sample))
+  assert Type(Struct(Sample)) === Struct(Type(Sample))
+  assert Type(Sample) !== Sample
+  assert (type Sample) === Sample
+  assert (type type Sample) === Sample
+
+  assert parse(Type)("Type(Struct(Sample(String)))") === Struct(Sample)
+  assert parse(Type)("Type(Type(Sample(String)))") === Type(Sample)
+  assert parse(Type)("Struct(Type(Sample(String)))") === Type(Sample)
+  assert parse(Type)("Type(Type(Struct(Sample(String))))") === Type(Type(Sample))
+  assert parse(Type)(toString(Type)(Type(Sample))) === Struct(Sample)
+  expect toString(Type)(Type(Sample)) is "Struct(Struct(Sample(String)))" :: String
 end
 
 todo test "Macros normalize alternatives and direct descriptors preserve them"

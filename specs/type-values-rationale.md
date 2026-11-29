@@ -100,7 +100,7 @@ A nested union in the fields is still one constructor pattern, not a
 distributed union of shapes:
 
 ```pattern
-todo test "A nested union facet admits a concrete field combination"
+test "A nested union facet admits a concrete field combination"
   type Num pattern Int | Float
   type Rectangular pattern Rect(Num, Num)
   type IntRectangle struct Rect(Int, Int)
@@ -134,7 +134,7 @@ Note the difference here: a facet that asks for `Int` or `Float` fields
 does not match a struct whose fields are themselves wrappers.
 
 ```pattern
-todo test "Wrapped Num fields retain their boundary during facet matching"
+test "Wrapped Num fields retain their boundary during facet matching"
   type Num pattern Int | Float
   type NumRectangle struct Rect(struct Num, struct Num)
   type IntRectangle struct Rect(Int, Int)
@@ -300,7 +300,7 @@ raise `E_OVERLAPPING_OVERLOAD`. See
 ### Wrapped enum
 
 ```pattern
-todo test "Wrapping an enum adds a concrete boundary"
+test "Wrapping an enum adds a concrete boundary"
   type PrimaryColor struct :Red | :Green | :Blue
   type Status struct PrimaryColor
   assert Status === Struct(PrimaryColor)
@@ -322,7 +322,7 @@ end
 An abstract symbol pattern can admit a value from a different concrete enum:
 
 ```pattern
-todo test "Abstract :Red admits TrafficLight red but not Status"
+test "Abstract :Red admits TrafficLight red but not Status"
   type PrimaryColor struct :Red | :Green | :Blue
   type Status struct PrimaryColor
   type TrafficLight struct :Red | :Amber | :Green
@@ -381,7 +381,7 @@ end
 concrete spaces:
 
 ```pattern
-todo test "struct Int is a newtype wrapper"
+test "struct Int is a newtype wrapper"
   id = struct Int
   expect id is Struct(Int64)
 
@@ -555,6 +555,15 @@ disjoint from values of other concrete types that match the same facet.
 A residual `ArgPack` contains only positional and labeled arguments
 that the preceding patterns left unmatched.
 
+```pattern
+todo test "An open struct built from a facet preserves its concrete descriptor through text"
+  facet = pattern Reading(Int, **)
+  openType = struct facet
+  assert openType !== facet
+  assert parse(Type)(toString(Type)(openType)) === openType
+end
+```
+
 ### Refinements over structs and facets
 
 A facet can guarantee the fields a predicate needs. A true explicit
@@ -699,7 +708,7 @@ uses two disjoint patterns and needs no subtraction.
 A concrete carveout can be used as a field type.
 
 ```pattern
-todo test "A carveout can be a struct field type"
+test "A carveout can be a struct field type"
   type PositiveInt pattern NumericValue .where isPositive
   type Id struct PositiveInt
   type User struct {name: String, id: Id}

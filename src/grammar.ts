@@ -410,16 +410,12 @@ export class Grammar {
     n: Extract<Syntax, { kind: "form" }>,
     sourceItems: Syntax[],
   ): Syntax {
-    if (
-      n.name === "ConcreteTypeExpression" ||
-      n.name === "StructTypeExpression"
-    )
+    if (n.name === "ConcreteTypeExpression")
       return { ...n, name: "TypeExpression", items: sourceItems };
-    if (
-      n.name === "AbstractTypeExpression" ||
-      n.name === "PatternTypeExpression"
-    )
+    if (n.name === "AbstractTypeExpression")
       return { ...n, name: "UnionTypeExpression", items: sourceItems };
+    if (n.name === "StructTypeExpression" || n.name === "PatternTypeExpression")
+      return { ...n, items: sourceItems };
     if (
       ![
         "ConcreteTypeDeclaration",
@@ -448,7 +444,14 @@ export class Grammar {
       n.name === "StructTypeDeclaration";
     const body: Syntax = {
       kind: "form",
-      name: concrete ? "TypeExpression" : "UnionTypeExpression",
+      name:
+        n.name === "StructTypeDeclaration"
+          ? "StructTypeExpression"
+          : n.name === "PatternTypeDeclaration"
+            ? "PatternTypeExpression"
+            : concrete
+              ? "TypeExpression"
+              : "UnionTypeExpression",
       captures: new Map([["pattern", pattern]]),
       items: sourceItems.slice(2),
       span: sourceItems[2]?.span ?? n.span,
@@ -712,7 +715,11 @@ export class Grammar {
         !signature.quoted &&
         /^\p{Lu}/u.test(signature.name) &&
         body?.kind === "form" &&
-        body.name === "TypeExpression"
+        [
+          "TypeExpression",
+          "StructTypeExpression",
+          "PatternTypeExpression",
+        ].includes(body.name)
       ) {
         const pattern = body.captures.get("pattern")?.fields[0]?.value;
         if (pattern) {

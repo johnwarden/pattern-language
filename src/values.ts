@@ -71,6 +71,8 @@ export interface TypeValue {
   arguments?: Field<Value>[];
   /** An explicit Type(Int) is distinct from the primitive Int atom. */
   wrappedPrimitive?: boolean;
+  /** An explicit struct around an existing concrete type stores that typed member. */
+  wrappedType?: TypeValue;
   unionMembers?: TypeValue[];
   /** Source-defined schema for a syntax interpretation, not a constructor tag. */
   treeGrammar?: TypeValue;

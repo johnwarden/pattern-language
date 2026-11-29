@@ -1,0 +1,61 @@
+test "A shape facet preserves members without reinterpreting an unrelated concrete struct"
+  type NumericReading pattern Reading(Int | Float)
+  type IntReading struct Reading(Int)
+  type GeneralReading struct Reading(Int | Float)
+  ints = Reading(5) :: IntReading
+  general = Reading(5 :: Int) :: GeneralReading
+
+  (view :: NumericReading) = ints
+  assert view === ints
+  assert general .matches NumericReading
+  expect
+    (reinterpreted :: GeneralReading) = ints
+    reinterpreted
+  fails "E_PATTERN_MISMATCH"
+end
+
+test "A struct over a closed facet uses its shape without introducing a member type"
+  type Rectangular pattern Rect(Int, Int)
+  plain = struct Rect(Int, Int)
+  fromFacet = struct Rectangular
+  assert fromFacet === plain
+  r = Rect(2, 3) :: fromFacet
+  assert r .matches Rectangular
+  assert r === (Rect(2, 3) :: plain)
+end
+
+test "Nested struct wrappers retain distinct boundaries and project one member at a time"
+  type Rectangle struct Rect(Int, Int)
+  type Wrapped struct Rectangle
+  type Twice struct Wrapped
+  type Rectangular pattern Rect(Int, Int)
+  r = Rect(2, 3) :: Rectangle
+  (w :: Wrapped) = r
+  (twice :: Twice) = w
+
+  assert Wrapped === Struct(Rectangle)
+  assert Twice === Struct(Struct(Rectangle))
+  assert Wrapped !== Rectangle
+  assert Twice !== Wrapped
+  assert not(w .matches Rectangular)
+  assert not(twice .matches Rectangular)
+  assert parse(Type)(toString(Type)(Twice)) === Twice
+
+  projected = match twice
+    (member :: Wrapped) -> member
+  end
+  assert projected === w
+  expect
+    match twice
+      (skipped :: Rectangle) -> skipped
+    end
+  fails "E_PATTERN_MISMATCH"
+  expect
+    (unwrapped :: Rectangle) = w
+    unwrapped
+  fails "E_PATTERN_MISMATCH"
+
+  def consume(rect :: Rectangle) rect
+  expect consume(w) fails "E_NO_METHOD"
+  expect consume(twice) fails "E_NO_METHOD"
+end

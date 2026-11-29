@@ -72,6 +72,7 @@ export type Pattern<T> =
       dispatchIdentity?: () => string;
       facet?: boolean;
       wrappedPrimitive?: boolean;
+      wrappedType?: boolean;
       /** The reference as an author would write it, for ambiguity diagnostics. */
       describe?: () => string | undefined;
       referent?: T;

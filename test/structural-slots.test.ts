@@ -338,10 +338,19 @@ test("Facet root normalization is independent of caches and source accessor meta
     ),
     "(True, True)",
   );
-  rejects(
-    "a = type :R(Int,**)\nb = Struct(Expression$` Struct($(a)))\nR(1) :: b",
-    "E_ABSTRACT_ASCRIPTION",
+  const i = new Interpreter();
+  const concrete = unwrap(
+    single(i.run("a = type :R(Int,**)\nb = Struct(a)\nb")),
   );
+  assert.equal(concrete.kind, "type");
+  assert.equal(concrete.kind === "type" && !!concrete.facet, false);
+  assert.equal(
+    displayResults(i.run('R(1, extra: "x") :: b')),
+    'R(1, extra: "x")',
+  );
+  // Open concrete descriptor reading remains an explicit source TODO. Creating
+  // its shape here must not silently turn the concrete type back into a facet.
+  assert.throws(() => i.run("parse(Type)(toString(Type)(b))"), /open patterns/);
 });
 
 test("unsupported predicate descriptions cannot be silently erased by Facet construction", () => {

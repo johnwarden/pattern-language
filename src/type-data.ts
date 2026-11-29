@@ -152,6 +152,7 @@ export function typeDescription(
         // type boundary; Recur already refers to a surrounding type binder.
         return (bs) => {
           let value = child(bs);
+          if (p.wrappedType) value = term("Struct", wrapType(value));
           if (
             p.wrappedPrimitive &&
             value.kind === "symbol" &&
@@ -165,7 +166,11 @@ export function typeDescription(
             !hasHead(value, "Recur")
           )
             value = term("Pattern", value);
-          return root ? value : wrapType(value);
+          return root
+            ? value
+            : p.referent?.kind === "type"
+              ? typeReferenceData(p.referent, value)
+              : wrapType(value);
         };
       }
       case "map":
@@ -179,7 +184,7 @@ export function typeDescription(
             typeof p.identity[1] === "string" &&
             !p.identity[1].startsWith("fn:")
           ) {
-            const base = encode(p.pattern, root);
+            const base = encode(p.pattern);
             const name = p.identity[1];
             return (bs) => ({
               kind: "term" as const,
@@ -311,6 +316,7 @@ export function typeDescription(
     }
   }
   const result = binder(type.key, type.pattern)([]);
+  if (type.wrappedType) return term("Struct", wrapType(result));
   if (
     type.wrappedPrimitive &&
     result.kind === "symbol" &&
@@ -319,7 +325,7 @@ export function typeDescription(
     return term("Struct", result);
   // Destination spelling for abstract descriptors (specs/type-values.md).
   // Bootstrap Facet(...) text still parses; printing uses Pattern(...).
-  return type.facet &&
+  return (type.baseType || type.facet) &&
     !hasHead(result, "Facet") &&
     !hasHead(result, "Pattern")
     ? term("Pattern", result)
@@ -384,6 +390,18 @@ export const wrapType = (description: Value): Value => {
 export const typeData = (type: TypeValue): Value =>
   wrapType(typeDescription(type));
 
+/** Refinements constrain an existing concrete domain; a reference adds no new space. */
+export function typeReferenceData(
+  type: TypeValue,
+  description = typeDescription(type),
+): Value {
+  if (!type.baseType) return wrapType(description);
+  return description.kind === "term" && description.body.length === 1 &&
+      (hasHead(description, "Pattern") || hasHead(description, "Facet"))
+    ? description.body[0].value
+    : description;
+}
+
 /** Type unions are sets of member descriptions, unlike ordered pattern alternatives. */
 export function unionData(members: Value[]): Value {
   const flat = members.flatMap((v) =>
@@ -431,6 +449,7 @@ export interface DescriptionDomain {
     body: () => Pattern<Value>,
     facet?: boolean,
     wrappedPrimitive?: boolean,
+    wrappedType?: TypeValue,
   ) => TypeValue;
   union: (members: Value[]) => TypeValue;
   treeGrammar: (schema: Value) => TypeValue;
@@ -591,9 +610,28 @@ export function descriptionPattern(
                 [...primitiveAtoms.values()].some(
                   (name) => domain.primitive(name) === atom,
                 );
-          if (pattern.kind === "ref" && !facet && !primitive) return pattern;
+          const wrappedType =
+            !facet &&
+            !primitive &&
+            pattern.kind === "ref" &&
+            pattern.referent?.kind === "type" &&
+            (atom.kind === "type" ||
+              (atom.kind === "term" &&
+                atom.head.kind === "symbol" &&
+                ["Type", "Struct", "TreeGrammar", "Recur"].includes(
+                  atom.head.name,
+                )))
+              ? pattern.referent
+              : undefined;
+          if (pattern.kind === "ref" && !facet && !primitive && !wrappedType)
+            return pattern;
           return domain.reference(
-            domain.define(() => pattern, facet, !facet && primitive),
+            domain.define(
+              () => pattern,
+              facet,
+              !facet && primitive,
+              wrappedType,
+            ),
           );
         }
         case "Literal":
