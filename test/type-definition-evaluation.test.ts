@@ -88,7 +88,7 @@ test("registered syntax types keep nested accessor scopes private to their types
 test("generic type specialization exports deep accessors without duplicate methods", () => {
   assert.equal(
     run(
-      "def Inner(t :: Type) type :Inner(x :: t)\ndef Outer(t :: Type) type :Outer(inner :: Inner(t))\na = Outer(Inner(2) :: Inner(Int)) :: Outer(Int)\nb = Outer(Inner(3) :: Inner(Int)) :: Outer(Int)\n(a.inner.x,b.inner.x)",
+      "def Inner(t :: Type) type :Inner(x :: t)\ndef Outer(t :: Type) type :Outer(inner :: Inner(t))\na = Outer(Inner(2)) :: Outer(Int)\nb = Outer(Inner(3)) :: Outer(Int)\n(a.inner.x,b.inner.x)",
     ),
     "(2, 3)",
   );

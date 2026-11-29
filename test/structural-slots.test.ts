@@ -195,7 +195,7 @@ test("open type patterns are abstract facets and preserve the complete concrete 
     '(Rect(2, 3, color: "black"), 2, 3, True, "Rect(2, 3, color: \\"black\\") :: Struct(Rect(Float64, Float64, color: String))")',
   );
   rejects(
-    'def Rectangular type :Rect(w :: Float,h :: Float,**)\n(p :: Rectangular) = Rect(2,3,color: "black") :: Expression\np',
+    'def Rectangular type :Rect(w :: Float,h :: Float,**)\n(p :: Rectangular) = Rect(2,3,color: "black")\np',
     "E_CONCRETE_TYPE_REQUIRED",
   );
 });

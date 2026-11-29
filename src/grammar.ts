@@ -660,7 +660,7 @@ export class Grammar {
   }
   elaborate(
     n: Extract<Syntax, { kind: "block" }>,
-    accept: (form: Syntax) => Syntax | void,
+    accept: (form: Syntax, isTail?: boolean) => Syntax | void,
     repl = false,
     complete?: (input: Syntax) => Syntax | undefined,
   ): Syntax {

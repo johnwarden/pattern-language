@@ -20,7 +20,7 @@ test "Factory accessors remain visible to earlier functions"
   def f(b :: Box(Int)) b.value
   def g(b :: Box(String)) b.value
 
-  (intValue, stringValue) = (f(Box(value: 3) :: Box(Int)), g(Box(value: "hi") :: Box(String)))
+  (intValue, stringValue) = (f(Box(value: 3)), g(Box(value: "hi")))
 
   expect intValue is 3 :: Int
   expect stringValue is "hi" :: String

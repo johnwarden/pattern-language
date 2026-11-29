@@ -6,7 +6,7 @@ import type { Match } from "./pattern.ts";
 export interface BlockElaboration {
   read(items: Field<Syntax>[], position: number): Match<Syntax>[];
   /** Runs before the next form is recognized; may extend the scoped grammar. */
-  accept(form: Syntax): Syntax | void;
+  accept(form: Syntax, isTail?: boolean): Syntax | void;
   finish?(forms: Syntax[]): void;
   /** Context supplied by the active grammar, including user-defined forms. */
   describe?(input: Syntax): string | undefined;
@@ -40,7 +40,7 @@ export function elaborateBlock(
       };
       const completed = !matches.length ? context.complete?.(input) : undefined;
       if (completed) {
-        const interpreted = context.accept(completed);
+        const interpreted = context.accept(completed, end === items.length);
         lines.push(interpreted ?? completed);
         pos = end;
         continue;
@@ -62,7 +62,7 @@ export function elaborateBlock(
         items[pos].value.span,
       );
     const form = match.fields[0].value;
-    const interpreted = context.accept(form);
+    const interpreted = context.accept(form, match.end === items.length);
     lines.push(interpreted ?? form);
     pos = match.end;
   }
