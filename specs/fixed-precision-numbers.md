@@ -572,6 +572,27 @@ test "Applied-operand capture matrix: constant/runtime × direct/relay × shadow
   fails "E_NO_METHOD"
 end
 
+test "A global-scope partial used as an operand keeps its fixed kind"
+  n = 41 :: Int64
+  add = +
+  savedOuter = add(n)
+  expect
+    def uncheckedGlobal(raw :: NumericValue) raw + savedOuter(n)
+    "defined"
+  fails "E_NO_METHOD"
+  expect
+    def uncheckedGlobalReverse(raw :: NumericValue) savedOuter(n) + raw
+    "defined"
+  fails "E_NO_METHOD"
+  expect
+    def uncheckedLocalRelay(raw :: NumericValue)
+      relay = savedOuter
+      raw + relay(n)
+    end
+    "defined"
+  fails "E_NO_METHOD"
+end
+
 test "Mixed integer literal fit requires both integrality and range"
   n = 1 :: Int32
   u = 1 :: UInt64

@@ -1266,6 +1266,26 @@ function resolveArithmeticOpName(
   if (value.kind === "native" && MIXED_FIT_OPS.has(value.name)) return value.name;
 }
 
+/**
+ * Applied-operand records already supplied to `headName`: local alias first,
+ * otherwise evaluated `native.applied` Values. Same source as fit/nonzero
+ * resolution so a global-scope partial is visible inside a function.
+ */
+function resolvedAppliedOperands(
+  headName: string,
+  env: Scope,
+  aliases?: ArithmeticAliases,
+): AppliedOperand[] {
+  const alias = aliases?.get(headName);
+  if (alias?.kind === "partial") return alias.applied;
+  const binding = env.get(headName);
+  if (!(binding && "kind" in binding)) return [];
+  const value = unwrap(binding as Value);
+  if (value.kind === "native" && value.applied?.length)
+    return value.applied.map(appliedOperandFromValue);
+  return [];
+}
+
 /** Static numeric kind of an operand expression, when known. */
 function operandNumericKind(
   expression: Syntax,
@@ -1311,9 +1331,7 @@ function operandNumericKind(
         return operandNumericKind(packs[0][0].value, env, resolveType, aliases);
       const op = resolveArithmeticOpName(head, env, aliases);
       if (op && MIXED_FIT_OPS.has(op)) {
-        const headAlias = aliases?.get(head.name);
-        const prior =
-          headAlias?.kind === "partial" ? headAlias.applied : [];
+        const prior = resolvedAppliedOperands(head.name, env, aliases);
         const operands: (FixedNumericKind | "rational" | undefined)[] =
           prior.map((capture) => capture.kind);
         for (const pack of packs) {
