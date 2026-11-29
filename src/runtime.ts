@@ -1786,7 +1786,15 @@ export class Interpreter {
       });
     }
     if (n.kind === "block") return this.evaluateBlock(n, env);
-    if (n.kind === "pack") return this.evaluateFields(n.body, env);
+    if (n.kind === "pack")
+      return this.evaluateFields(
+        n.body,
+        env,
+        [],
+        ctx?.allowRawDesignators
+          ? { allowRawDesignators: true }
+          : undefined,
+      );
     if (n.kind === "literal") {
       if (typeof n.value === "string")
         return this.ascribeString(valLiteral(n.value));
@@ -2086,7 +2094,14 @@ export class Interpreter {
       return singleton({
         kind: "term",
         head: valSymbol(n.head.name),
-        body: this.evaluateFields(n.body, env),
+        body: this.evaluateFields(
+          n.body,
+          env,
+          [],
+          ctx?.allowRawDesignators
+            ? { allowRawDesignators: true }
+            : undefined,
+        ),
       });
     if (n.head.kind === "symbol" && n.head.quoted) {
       if (isSelfEvaluating(n.head.name)) throw this.quotedPrimitive(n.head);
@@ -2130,7 +2145,16 @@ export class Interpreter {
     if (!methods.length && n.head.kind === "symbol" && !n.head.quoted) {
       const binding = lookup.get(n.head.name);
       if (binding && !("kind" in binding) && binding.parameterized) {
-        const args = this.evaluateFields(n.body, env);
+        // Preserve outer designator context while probing factory vs structural
+        // spelling (e.g. A(1, B(:End)) :: A(Int) nests another constructor).
+        const args = this.evaluateFields(
+          n.body,
+          env,
+          [],
+          ctx?.allowRawDesignators
+            ? { allowRawDesignators: true }
+            : undefined,
+        );
         let matched = false;
         try {
           valueMatcher().recognize(
@@ -3628,7 +3652,13 @@ export class Interpreter {
               )
                 return undefined;
               let value: Value;
-              value = single(this.evaluate(n, env), "type factory");
+              // Type-pattern compilation may spell a structural constructor with
+              // the same name as a parameterized factory; allow the miss to fall
+              // through to a raw designator term instead of E_UNTYPED_EXPRESSION.
+              value = single(
+                this.evaluate(n, env, { allowRawDesignators: true }),
+                "type factory",
+              );
               const type = this.materializeType(value);
               return type
                 ? this.typePattern(type, !typeMode, allowProjection)

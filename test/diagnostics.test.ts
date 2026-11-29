@@ -43,7 +43,7 @@ test("unbound names carry exact range and source excerpt", () => {
   assert.match(renderDiagnostic(error), /\^\^\^\^\^\^\^/);
 });
 test("nested mismatch reports actual field and method definition", () => {
-  const error = fail("def f(Rect(width: Int)) width\nf(Rect(width: :Red))");
+  const error = fail("def f(Rect(width: Int)) width\nf(Rect(width: :Red) :: Expression)");
   assert.equal(error.diagnostic.code, "E_NO_METHOD");
   assert.match(
     renderDiagnostic(error),

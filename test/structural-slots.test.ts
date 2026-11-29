@@ -21,12 +21,12 @@ const rejects = (source: string, code: string) =>
 
 test("constructed fields are exact and argument packs remain open to extra labels", () => {
   assert.throws(
-    () => run("Rect(w,h) = Rect(2,3,color: :Black)\nw"),
+    () => run("Rect(w,h) = Rect(2,3,color: :Black) :: Expression\nw"),
     /unexpected labeled field/,
   );
   assert.equal(run("(w,h) = (2,3,color: :Black)\n(w,h)"), "(2, 3)");
   assert.throws(
-    () => run("def f(Rect(w,h)) w\nf(Rect(2,3,color: :Black))"),
+    () => run("def f(Rect(w,h)) w\nf(Rect(2,3,color: :Black) :: Expression)"),
     /no applicable function/,
   );
   assert.equal(run("def f(w,h) w + h\nf(2,3,color: :Black)"), "5");
@@ -35,20 +35,20 @@ test("constructed fields are exact and argument packs remain open to extra label
 test("positional and labeled ignore markers are independent", () => {
   assert.equal(
     run(
-      'Rect(w,h,...,color: c,**) = Rect(2,3,4,5,color: :Black,note: "x")\n(w,h,c)',
+      'Rect(w,h,...,color: c,**) = Rect(2,3,4,5,color: :Black,note: "x") :: Expression\n(w,h,c)',
     ),
     "(2, 3, Black)",
   );
   assert.throws(
-    () => run("Rect(w,h,...) = Rect(2,3,color: :Black)\nw"),
+    () => run("Rect(w,h,...) = Rect(2,3,color: :Black) :: Expression\nw"),
     /unexpected labeled field/,
   );
   assert.throws(
-    () => run("Rect(w,h,**) = Rect(2,3,4)\nw"),
+    () => run("Rect(w,h,**) = Rect(2,3,4) :: Expression\nw"),
     /expected field|expected|match/,
   );
   assert.throws(
-    () => run('Rect(w,h,color: c,**) = Rect(2,3,note: "x")\nc'),
+    () => run('Rect(w,h,color: c,**) = Rect(2,3,note: "x") :: Expression\nc'),
     /missing required/,
   );
 });
@@ -68,11 +68,11 @@ test("labeled tail markers follow labels and canonical label sorting preserves t
     /must follow all/,
   );
   assert.throws(
-    () => run("Rect(a,...,b) = Rect(1,2)\na"),
+    () => run("Rect(a,...,b) = Rect(1,2) :: Expression\na"),
     /must follow positional/,
   );
   assert.throws(
-    () => run("Rect(a,rest...,b) = Rect(1,2)\na"),
+    () => run("Rect(a,rest...,b) = Rect(1,2) :: Expression\na"),
     /last positional pattern/,
   );
 });
@@ -92,7 +92,7 @@ test("rest captures collect only positional fields and may precede named pattern
     );
     assert.equal(
       run(
-        `Rect(first,rest...,color: c,**) = Rect(1${tail},color: :Black,note: "x")
+        `Rect(first,rest...,color: c,**) = Rect(1${tail},color: :Black,note: "x") :: Expression
 (rest,c)`,
       ),
       `(${expected}, Black)`,
@@ -103,7 +103,7 @@ test("rest captures collect only positional fields and may precede named pattern
 test("rest fields have the same behavior in functions, match arms, and macros", () => {
   assert.equal(
     run(
-      'def f(Rect(first,rest...,color: c,**))\n  (first,rest,c)\nend\nf(Rect(1,2,color: :Black,note: "x"))',
+      'def f(Rect(first,rest...,color: c,**))\n  (first,rest,c)\nend\nf(Rect(1,2,color: :Black,note: "x") :: Expression)',
     ),
     "(1, [2], Black)",
   );
@@ -115,15 +115,15 @@ test("rest fields have the same behavior in functions, match arms, and macros", 
   );
   assert.equal(
     run(
-      'macro :take Rect(x,color: c,**) Code$` $(x)\ntake Rect(1,color: :Black,note: "x")',
+      'macro :take Rect(x,color: c,**) Code$` $(x) :: Expression\ntake Rect(1,color: :Black,note: "x")',
     ),
     "1",
   );
 });
 
 test("ignore markers are pattern operations, not value construction or keyword spreading", () => {
-  rejects("Rect(**)", "E_PATTERN_MARKER");
-  rejects("Rect(...)", "E_PATTERN_MARKER");
+  rejects("Rect(**) :: Expression", "E_PATTERN_MARKER");
+  rejects("Rect(...) :: Expression", "E_PATTERN_MARKER");
   assert.equal(run(":(Rect(**))"), "Rect(**)");
 });
 
@@ -195,7 +195,7 @@ test("open type patterns are abstract facets and preserve the complete concrete 
     '(Rect(2, 3, color: "black"), 2, 3, True, "Rect(2, 3, color: \\"black\\") :: Struct(Rect(Float64, Float64, color: String))")',
   );
   rejects(
-    'def Rectangular type :Rect(w :: Float,h :: Float,**)\n(p :: Rectangular) = Rect(2,3,color: "black")\np',
+    'def Rectangular type :Rect(w :: Float,h :: Float,**)\n(p :: Rectangular) = Rect(2,3,color: "black") :: Expression\np',
     "E_CONCRETE_TYPE_REQUIRED",
   );
 });
@@ -213,7 +213,7 @@ test("facet constraints still check required labels and reject unspecified posit
   assert.equal(run(full + "r .matches (type Rectangular)"), "True");
   assert.equal(
     run(
-      "def F type :R(x: Int,**)\n(R(y: 1) .matches (type F),R(1,x: 2) .matches (type F))",
+      "def F type :R(x: Int,**)\n((R(y: 1) :: Expression) .matches (type F),(R(1,x: 2) :: Expression) .matches (type F))",
     ),
     "(False, False)",
   );

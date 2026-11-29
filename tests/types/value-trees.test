@@ -16,7 +16,7 @@ test "A specialized type-argument function still checks the member"
 end
 
 test "Factory accessors remain visible to earlier functions"
-  def Box(t :: Type) type :Box(value: t)
+  def Box(t :: Type) type Box(value: t)
   def f(b :: Box(Int)) b.value
   def g(b :: Box(String)) b.value
 

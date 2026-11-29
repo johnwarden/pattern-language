@@ -23,7 +23,7 @@ test("sidefix spread is rejected at declaration", () => {
 test("named pattern grammar respects block scope and failed REPL transactions", () => {
   const i = new Interpreter();
   i.run("def Point type :Point(x :: Int)", "repl");
-  i.run("macro :take p :: Point Code$` $(p)", "repl");
+  i.run("macro :take p :: Point Code$` $(p) :: Expression", "repl");
   assert.equal(displayResults(i.run("take Point(2)")), "Point(2)");
   assert.throws(() => i.run("def Hidden type :Hidden(Int)\nmissing"));
   assert.throws(() =>

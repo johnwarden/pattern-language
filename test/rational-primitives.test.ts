@@ -44,7 +44,7 @@ test("numeric syntax payloads preserve large integers and unary-minus structure"
   const setup =
     "large = syntaxTree(9007199254740993)\n" +
     "NumberLiteral(n) = large\n" +
-    "NumberLiteral(negative) = NumberLiteral(0 - 0.1)\n" +
+    "NumberLiteral(negative) = NumberLiteral(0 - 0.1) :: Expression\n" +
     'Apply(Name("-", False), [Field("_1", NumberLiteral(magnitude))]) = syntaxTree(:(-(0.1)))\n';
   assert.equal(run(setup + "n == 9007199254740993"), "True");
   assert.equal(run(setup + "large != syntaxTree(9007199254740992)"), "True");
@@ -58,7 +58,7 @@ test("numeric syntax payloads preserve large integers and unary-minus structure"
 
 test("nonterminating Rationals retain their exact numeric syntax payload", () => {
   assert.equal(
-    run("NumberLiteral(n) = NumberLiteral((1 / 3) * 1)\n(n * 3) == 1"),
+    run("NumberLiteral(n) = NumberLiteral((1 / 3) * 1) :: Expression\n(n * 3) == 1"),
     "True",
   );
 });

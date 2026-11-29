@@ -16,7 +16,7 @@ function compile(i: Interpreter, source: string, repl = false) {
 }
 const examples = [
   "x = 5\ny = 1\nx + y",
-  "Rect(w,h) = Rect(3,4)\n(w,h)",
+  "Rect(w,h) = Rect(3,4) :: Expression\n(w,h)",
   '(x,foo: f :: String = "fallback") = (1)\n(x,f)',
   '(x,foo: f :: String = "fallback") = (1,foo: "chosen",extra: True)\n(x,f)',
   "[y,rest...] = [1,2]\n(y,rest)",

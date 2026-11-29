@@ -59,7 +59,7 @@ test("membership, matches, and parsing inspect existing complete fields", () => 
   assert.equal(
     run(
       factory +
-        "(Rect(2,3) .matches (type Rectangle),rectangle(2,3) .matches (type Rectangle))",
+        "((Rect(2,3) :: Expression) .matches (type Rectangle),rectangle(2,3) .matches (type Rectangle))",
     ),
     "(False, True)",
   );
@@ -130,7 +130,7 @@ test("a failed type-default declaration leaves no binding or accessor behind", (
     () => interpreter.run("def R type :R(x: Int = 1)\n0"),
     /defaults are only allowed/,
   );
-  assert.equal(displayResults(interpreter.run("R()")), "R()");
+  assert.equal(displayResults(interpreter.run("R() :: Expression")), "R()");
   assert.throws(() => interpreter.run("R().x"), /unbound name/);
 });
 

@@ -52,13 +52,13 @@ test("stored Code with a non-callable head fails during evaluation, not reading"
 
 test("raw Expression heads continue as data while actual functions call", () => {
   const interpreter = new Interpreter();
-  interpreter.run("raw = Tag(1)", "repl");
+  interpreter.run("raw = Tag(1) :: Expression", "repl");
   const codeType = unwrap(single(interpreter.run("Code")));
   if (codeType.kind !== "type") assert.fail("Code must be a grammar type");
   for (const [source, expected] of [
     ["raw(2)", "Tag(1)(2)"],
-    ["Tag(1)(2)", "Tag(1)(2)"],
-    ["1 .Plus 2", "Plus(1)(2)"],
+    ["(Tag(1) :: Expression)(2)", "Tag(1)(2)"],
+    ["(1 .Plus 2) :: Expression", "Plus(1)(2)"],
     ["Struct(String)", "Struct(String)"],
     ["String([65])", '"A"'],
   ]) {
