@@ -95,11 +95,11 @@
           "name": "storage.type.pattern-language"
         },
         {
-          "match": "(?<![\\p{L}\\p{N}_])(?:if|else|match|end)(?![\\p{L}\\p{N}_])",
+          "match": "(?<![\\p{L}\\p{N}_])(?:if|else|match|assert|end)(?![\\p{L}\\p{N}_])",
           "name": "keyword.control.pattern-language"
         },
         {
-          "match": "(?<![\\p{L}\\p{N}_])(?:test|expect|is|fails|contains|assert|todo|legacy)(?![\\p{L}\\p{N}_])",
+          "match": "(?<![\\p{L}\\p{N}_])(?:test|expect|is|fails|contains|todo|legacy)(?![\\p{L}\\p{N}_])",
           "name": "keyword.other.test.pattern-language"
         },
         {
@@ -107,7 +107,7 @@
           "name": "constant.language.pattern-language"
         },
         {
-          "match": "(?<![\\p{L}\\p{N}_])(?:Any|Body|Bool|Code|Expression|Float|Float32|Float64|Int|LowerCamelSymbol|PunctuationSymbol|NumericValue|ReservedSymbol|String|Symbol|Type|UpperCamelSymbol|UpperSnakeSymbol)(?![\\p{L}\\p{N}_])",
+          "match": "(?<![\\p{L}\\p{N}_])(?:Any|Body|Bool|Code|Expression|Float|Float32|Float64|Int|Int32|Int64|UInt64|LowerCamelSymbol|PunctuationSymbol|NumericValue|Predicate|ReservedSymbol|String|Symbol|Type|UpperCamelSymbol|UpperSnakeSymbol)(?![\\p{L}\\p{N}_])",
           "name": "support.type.pattern-language"
         },
         {
