@@ -378,6 +378,100 @@ test "Fit obligations compose through aliases, saved partials and computed opera
   fails "E_NO_METHOD"
 end
 
+test "Fit obligations recover computed fixed operands and converter results"
+  type Fits64 pattern NumericValue .where fitsInt64
+  type FitsF64 pattern NumericValue .where fitsFloat64
+  n = 41 :: Int64
+  def checkedSum(raw :: NumericValue)
+    if raw .matches Fits64
+      raw + (n + n)
+    else
+      0 :: Int64
+    end
+  end
+  def checkedSumReverse(raw :: NumericValue)
+    if raw .matches Fits64
+      temp = n + n
+      temp + raw
+    else
+      0 :: Int64
+    end
+  end
+  def checkedConverter(raw :: NumericValue)
+    if raw .matches FitsF64
+      float64(0.5) + raw
+    else
+      0 :: Float64
+    end
+  end
+  def checkedConverterReverse(raw :: NumericValue)
+    if raw .matches FitsF64
+      raw + float64(0.5)
+    else
+      0 :: Float64
+    end
+  end
+  expect checkedSum(1) is 83 :: Int64
+  expect checkedSumReverse(1) is 83 :: Int64
+  expect checkedConverter(0.5) is 1 :: Float64
+  expect checkedConverterReverse(0.5) is 1 :: Float64
+  expect
+    def uncheckedSum(raw :: NumericValue) raw + (n + n)
+    "defined"
+  fails "E_NO_METHOD"
+  expect
+    def uncheckedSumReverse(raw :: NumericValue)
+      temp = n + n
+      temp + raw
+    end
+    "defined"
+  fails "E_NO_METHOD"
+  expect
+    def uncheckedConverter(raw :: NumericValue) float64(0.5) + raw
+    "defined"
+  fails "E_NO_METHOD"
+  expect
+    def uncheckedConverterReverse(raw :: NumericValue) raw + float64(0.5)
+    "defined"
+  fails "E_NO_METHOD"
+end
+
+test "A saved partial keeps the captured binding's fit evidence"
+  type Fits64 pattern NumericValue .where fitsInt64
+  n = 41 :: Int64
+  add = +
+  def checkedBeforeSave(raw :: NumericValue)
+    if raw .matches Fits64
+      saved = add(raw)
+      saved(n)
+    else
+      0 :: Int64
+    end
+  end
+  def checkedAfterSave(raw :: NumericValue)
+    saved = add(raw)
+    if raw .matches Fits64
+      saved(n)
+    else
+      0 :: Int64
+    end
+  end
+  expect checkedBeforeSave(1) is 42 :: Int64
+  expect checkedAfterSave(1) is 42 :: Int64
+  expect
+    def uncheckedShadow(raw :: NumericValue)
+      saved = add(raw)
+      if True
+        (raw :: Fits64) = 1
+        saved(n)
+      else
+        0 :: Int64
+      end
+    end
+    "defined"
+  fails "E_NO_METHOD"
+end
+
 test "Mixed integer literal fit requires both integrality and range"
   n = 1 :: Int32
   u = 1 :: UInt64
@@ -547,6 +641,46 @@ test "Mixed floating division requires exact operand fit"
   expect 0.1 / (2 :: Float64) fails "E_NOT_EXACTLY_REPRESENTABLE"
   expect (6 :: Float64) / 0.5 is 12 :: Float64
   expect 0.5 / (2 :: Float64) is 1/4 :: Float64
+end
+
+test "Nonzero obligations compose through aliases and saved division partials"
+  type NonZeroFloat64 pattern Float64 .where isNonZero
+  divide = /
+  saved = divide(6 :: Float64)
+  def checkedAlias(raw :: Float64)
+    if raw .matches NonZeroFloat64
+      divide(6 :: Float64)(raw)
+    else
+      0 :: Float64
+    end
+  end
+  def checkedSaved(raw :: Float64)
+    if raw .matches NonZeroFloat64
+      saved(raw)
+    else
+      0 :: Float64
+    end
+  end
+  expect checkedAlias(2 :: Float64) is 3 :: Float64
+  expect checkedSaved(2 :: Float64) is 3 :: Float64
+  expect
+    def uncheckedAlias(raw :: Float64) divide(6 :: Float64)(raw)
+    "defined"
+  fails "E_NO_METHOD"
+  expect
+    def uncheckedSaved(raw :: Float64) saved(raw)
+    "defined"
+  fails "E_NO_METHOD"
+  expect
+    def uncheckedFitsOnly(raw :: Float64)
+      if raw .matches Float64
+        divide(6 :: Float64)(raw)
+      else
+        0 :: Float64
+      end
+    end
+    "defined"
+  fails "E_NO_METHOD"
 end
 
 test "Float64 addition rounds integer-valued results beyond 2^53"
