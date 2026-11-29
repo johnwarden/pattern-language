@@ -97,8 +97,7 @@ The same rule applies to the fit predicate of a concrete numeric type.
 checking evaluates `fitsInt32` on the bound constant `a`.
 
 ```pattern
-# Fixed-width Int32 designation depends on #121 (cursor/feat-fixed-width-integers-6b49).
-todo test "A bound constant can designate into a fixed-width parameter"
+test "A bound constant can designate into a fixed-width parameter"
   def f(x :: Int32) x
   a = 1
   expect f(a) is 1 :: Int32
