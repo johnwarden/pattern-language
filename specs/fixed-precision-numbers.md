@@ -472,6 +472,106 @@ test "A saved partial keeps the captured binding's fit evidence"
   fails "E_NO_METHOD"
 end
 
+test "Applied-operand capture matrix: constant/runtime × direct/relay × shadow"
+  type Fits64 pattern NumericValue .where fitsInt64
+  n = 41 :: Int64
+  one = 1
+  add = +
+  def constDirect()
+    saved = add(one)
+    saved(n)
+  end
+  expect constDirect() is 42 :: Int64
+  def constRelay()
+    saved = add(one)
+    relay = saved
+    relay(n)
+  end
+  expect constRelay() is 42 :: Int64
+  def runtimeDirect(raw :: NumericValue)
+    if raw .matches Fits64
+      saved = add(raw)
+      saved(n)
+    else
+      0 :: Int64
+    end
+  end
+  expect runtimeDirect(1) is 42 :: Int64
+  def runtimeRelay(raw :: NumericValue)
+    if raw .matches Fits64
+      saved = add(raw)
+      relay = saved
+      relay(n)
+    else
+      0 :: Int64
+    end
+  end
+  expect runtimeRelay(1) is 42 :: Int64
+  expect
+    def uncheckedInt64Shadow(raw :: NumericValue)
+      saved = add(raw)
+      if True
+        (raw :: Int64) = 1
+        saved(n)
+      else
+        0 :: Int64
+      end
+    end
+    "defined"
+  fails "E_NO_METHOD"
+  expect
+    def uncheckedRelayShadow(raw :: NumericValue)
+      saved = add(raw)
+      relay = saved
+      if True
+        (raw :: Fits64) = 1
+        relay(n)
+      else
+        0 :: Int64
+      end
+    end
+    "defined"
+  fails "E_NO_METHOD"
+  expect
+    def uncheckedComputedRelay(raw :: NumericValue)
+      saved = add(raw + 0)
+      relay = saved
+      if True
+        (raw :: Fits64) = 1
+        relay(n)
+      else
+        0 :: Int64
+      end
+    end
+    "defined"
+  fails "E_NO_METHOD"
+  savedOuter = add(n)
+  expect
+    def uncheckedOuterRelay(raw :: NumericValue)
+      relay = savedOuter
+      relay(raw)
+    end
+    "defined"
+  fails "E_NO_METHOD"
+  expect
+    def uncheckedCurriedKind(raw :: NumericValue) raw + add(n)(n)
+    "defined"
+  fails "E_NO_METHOD"
+  expect
+    def uncheckedCurriedKindReverse(raw :: NumericValue) add(n)(n) + raw
+    "defined"
+  fails "E_NO_METHOD"
+  divide = /
+  savedDiv = divide(6 :: Float64)
+  expect
+    def uncheckedDivRelay(raw :: Float64)
+      relay = savedDiv
+      relay(raw)
+    end
+    "defined"
+  fails "E_NO_METHOD"
+end
+
 test "Mixed integer literal fit requires both integrality and range"
   n = 1 :: Int32
   u = 1 :: UInt64
