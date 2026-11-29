@@ -54,6 +54,7 @@ import {
   descriptionPattern,
   descriptionKey,
   normalizeWhereApplications,
+  structShape,
   term,
 } from "./type-data.ts";
 import {
@@ -3926,17 +3927,7 @@ export class Interpreter {
   }
   private structTypeFromType(type: TypeValue): TypeValue {
     if (type.baseType || type.facet || type.unionMembers) {
-      let pattern = type.pattern();
-      const seen = new Set<unknown>();
-      while (pattern.kind === "ref" && !seen.has(pattern.key)) {
-        seen.add(pattern.key);
-        pattern =
-          pattern.referent?.kind === "type"
-            ? pattern.referent.pattern()
-            : pattern.resolve();
-      }
-      if (pattern.kind === "union" && pattern.preserveSpace)
-        pattern = { ...pattern, preserveSpace: undefined };
+      const pattern = structShape(type.pattern());
       return {
         kind: "type",
         name: "struct " + type.name,

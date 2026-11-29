@@ -24,6 +24,44 @@ test "A struct over a closed facet uses its shape without introducing a member t
   assert r === (Rect(2, 3) :: plain)
 end
 
+test "A constrained closed facet supplies a concrete struct recipe"
+  type Rectangular pattern Rect(Int64, Int64)
+  type Rectangle struct Rect(Int64, Int64)
+  view = Rectangular .where isSquare
+  type Square struct view
+  plain = struct view
+  native = Struct(view)
+  compatibility = Type(view)
+  authored = parse(Type)("Struct(Rect(Int64, Int64) .where isSquare)")
+  expanded = parse(Type)("Struct(Pattern(Rect(Int64, Int64)) .where isSquare)")
+  restored = parse(Type)(toString(Type)(plain))
+
+  assert Square === authored
+  assert plain === authored
+  assert native === authored
+  assert compatibility === authored
+  assert expanded === authored
+  assert restored === plain
+  expect toString(Type)(plain) is "Struct(Rect(Int64, Int64) .where isSquare)"
+  value = parse(plain)("Rect(2, 2)")
+  assert parse(Square)("Rect(2, 2)") === value
+  assert parse(native)("Rect(2, 2)") === value
+  assert parse(compatibility)("Rect(2, 2)") === value
+  assert parse(authored)("Rect(2, 2)") === value
+  assert parse(expanded)("Rect(2, 2)") === value
+  memberText = toString(plain)(value)
+  assert parse(restored)(memberText) === value
+  assert toString(restored)(value) === memberText
+  expect parse(plain)("Rect(2, 3)") fails "E_REFINEMENT_FAILED"
+  expect parse(expanded)("Rect(2, 3)") fails "E_REFINEMENT_FAILED"
+
+  rectangle = Rect(2, 2) :: Rectangle
+  (seen :: view) = rectangle
+  assert seen === rectangle
+  assert parse(view)(toString(view)(rectangle)) === rectangle
+  expect value === rectangle fails "E_INCOMPARABLE_TYPES"
+end
+
 test "Nested struct wrappers retain distinct boundaries and project one member at a time"
   type Rectangle struct Rect(Int, Int)
   type Wrapped struct Rectangle

@@ -130,6 +130,38 @@ test "Abstract refinement and concrete carveout both use named predicates"
   expect id is 2 :: NonZeroId
 end
 
+# Named-refinement canonicalization is deferred normalization work. The general
+# written-singleton descriptor equality question in D06/#113 remains open.
+todo test "Named refinements use canonical Pattern text"
+  type NonZeroView pattern NumericValue .where isNonZero
+  text = toString(Type)(NonZeroView)
+  expect text is "Pattern(NumericValue .where isNonZero)"
+end
+
+test "Refinement union members retain their descriptor envelope"
+  type Named pattern NumericValue .where isNonZero
+  namedText = toString(Type)(Named)
+  restoredNamed = parse(Type)(namedText)
+  assert restoredNamed === Named
+  number = parse(Named)("2")
+  assert number === (2 :: NumericValue)
+  memberText = toString(Named)(number)
+  assert parse(restoredNamed)(memberText) === number
+  assert toString(restoredNamed)(number) === memberText
+
+  literalText = "UnionType(Pattern(NumericValue .where isNonZero))"
+  literal = parse(Type)(literalText)
+  assert toString(Type)(literal) === literalText
+  assert parse(Type)(toString(Type)(literal)) === literal
+  assert parse(literal)("2") === number
+
+  recursive = parse(Type)("Struct(Recursive(:End | Next(UnionType(Pattern(NumericValue .where isNonZero), Recur(0)))))")
+  restoredRecursive = parse(Type)(toString(Type)(recursive))
+  assert restoredRecursive === recursive
+  node = parse(recursive)("Next(2)")
+  assert parse(restoredRecursive)(toString(recursive)(node)) === node
+end
+
 test "Concrete refinement recipes preserve their inhabitants through descriptor text"
   type NonZeroId struct NumericValue .where isNonZero
   plain = struct NumericValue .where isNonZero

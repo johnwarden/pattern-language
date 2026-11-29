@@ -22,6 +22,29 @@ export const term = (name: string, ...values: Value[]): Value => ({
   head: sym(name),
   body: values.map((value, i) => ({ label: "_" + (i + 1), value })),
 });
+/** Consume an abstract struct recipe without crossing concrete field boundaries. */
+export function structShape(pattern: Pattern<Value>): Pattern<Value> {
+  const seen = new Set<unknown>();
+  const constrained = (p: Pattern<Value>): Pattern<Value> => {
+    if (p.kind === "ref" && p.facet && !seen.has(p.key)) return shape(p);
+    if (p.kind === "map" && Array.isArray(p.identity) && p.identity[0] === "predicate") {
+      const base = constrained(p.pattern);
+      return base === p.pattern ? p : { ...p, pattern: base };
+    }
+    return p;
+  };
+  const shape = (p: Pattern<Value>): Pattern<Value> => {
+    while (p.kind === "ref" && !seen.has(p.key)) {
+      seen.add(p.key);
+      p = p.referent?.kind === "type" ? p.referent.pattern() : p.resolve();
+    }
+    p = constrained(p);
+    return p.kind === "union" && p.preserveSpace
+      ? { ...p, preserveSpace: undefined }
+      : p;
+  };
+  return shape(pattern);
+}
 const bare = (v: Value): Value =>
   v.kind === "view" ? bare(v.base) : v.kind === "slot" ? bare(v.value) : v;
 const primitiveNames: Record<string, string> = {
@@ -124,7 +147,7 @@ export function typeDescription(
       return term("Postfix", literal(v.operator), literal(v.operand));
     return term("Literal", v);
   }
-  function encode(p: Pattern<Value>, root = false): Build {
+  function encode(p: Pattern<Value>, root = false, typePosition = false): Build {
     if (++steps > 10000)
       return unavailable("type description exceeds structural budget");
     switch (p.kind) {
@@ -143,7 +166,7 @@ export function typeDescription(
         );
       }
       case "capture":
-        return encode(p.pattern, root);
+        return encode(p.pattern, root, typePosition);
       case "ref": {
         const alias = !root && localReferences?.get(p.key);
         if (alias) return constant(sym(alias));
@@ -166,11 +189,12 @@ export function typeDescription(
             !hasHead(value, "Recur")
           )
             value = term("Pattern", value);
-          return root
-            ? value
-            : p.referent?.kind === "type"
-              ? typeReferenceData(p.referent, value)
-              : wrapType(value);
+          if (root) return value;
+          if (p.referent?.kind === "type")
+            return typePosition
+              ? typeDescriptorData(p.referent, value)
+              : typeReferenceData(p.referent, value);
+          return wrapType(value);
         };
       }
       case "map":
@@ -282,9 +306,10 @@ export function typeDescription(
           branch.kind === "union" && !branch.preserveSpace
             ? branch.choices.flatMap(flatten)
             : [branch];
+        // UnionType members are type descriptors; ordinary alternatives are patterns.
         const choices = (
           p.preserveSpace ? p.choices : p.choices.flatMap(flatten)
-        ).map((x) => encode(x));
+        ).map((x) => encode(x, false, !!p.preserveSpace));
         return (bs) => {
           const values = choices.map((x) => x(bs));
           if (p.preserveSpace) return unionData(values);
@@ -387,8 +412,20 @@ export const wrapType = (description: Value): Value => {
   return term("Struct", description);
 };
 
-export const typeData = (type: TypeValue): Value =>
-  wrapType(typeDescription(type));
+/** Type-descriptor slots retain a view's Pattern envelope in the current binder. */
+export function typeDescriptorData(
+  type: TypeValue,
+  description = typeDescription(type),
+): Value {
+  if (
+    type.baseType && !hasHead(description, "Pattern") &&
+    !hasHead(description, "Facet") && !hasHead(description, "Recur")
+  )
+    description = term("Pattern", description);
+  return wrapType(description);
+}
+
+export const typeData = (type: TypeValue): Value => typeDescriptorData(type);
 
 /** Refinements constrain an existing concrete domain; a reference adds no new space. */
 export function typeReferenceData(
@@ -598,6 +635,9 @@ export function descriptionPattern(
           } finally {
             facetBoundary = enclosingBoundary;
           }
+          if (!facet && pattern.kind === "map" &&
+            Array.isArray(pattern.identity) && pattern.identity[0] === "predicate")
+            pattern = structShape(pattern);
           if (!facet && isOpenPattern(pattern))
             return failure(
               "open patterns describe a Facet, not a concrete Type",
