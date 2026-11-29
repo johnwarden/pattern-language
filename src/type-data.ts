@@ -6,6 +6,11 @@ import type { Pattern } from "./pattern.ts";
 import type { TypeValue, Value } from "./values.ts";
 import { isOpenPattern, orderedParts } from "./pattern-captures.ts";
 import { DescriptionScope } from "./description-scope.ts";
+import {
+  isPredicateCase,
+  predicateTest,
+  type PredicateCase,
+} from "./refinement-evidence.ts";
 
 export const sym = (name: string): Value => ({ kind: "symbol", name });
 export const lit = (value: string | number): Value => ({
@@ -48,6 +53,7 @@ const reserved = new Set([
   "Type",
   "Struct",
   "Facet",
+  "Pattern",
   "**",
   "UnionType",
   "Literal",
@@ -152,14 +158,20 @@ export function typeDescription(
             primitiveAtoms.has(value.name)
           )
             value = term("Struct", value);
-          if (p.facet && !hasHead(value, "Facet") && !hasHead(value, "Recur"))
-            value = term("Facet", value);
+          if (
+            p.facet &&
+            !hasHead(value, "Facet") &&
+            !hasHead(value, "Pattern") &&
+            !hasHead(value, "Recur")
+          )
+            value = term("Pattern", value);
           return root ? value : wrapType(value);
         };
       }
       case "map":
         if (p.identity !== undefined) {
-          // Predicate enum cases serialize as T .where caseName.
+          // Predicate enum cases serialize as where(base, caseName). Printing
+          // rewrites that shape to `base .where caseName`.
           if (
             Array.isArray(p.identity) &&
             p.identity[0] === "predicate" &&
@@ -301,13 +313,54 @@ export function typeDescription(
     primitiveAtoms.has(result.name)
   )
     return term("Struct", result);
-  return type.facet && !hasHead(result, "Facet")
-    ? term("Facet", result)
+  // Destination spelling for abstract descriptors (specs/type-values.md).
+  // Bootstrap Facet(...) text still parses; printing uses Pattern(...).
+  return type.facet &&
+    !hasHead(result, "Facet") &&
+    !hasHead(result, "Pattern")
+    ? term("Pattern", result)
     : result;
 }
 
 const hasHead = (v: Value, name: string): boolean =>
   v.kind === "term" && v.head.kind === "symbol" && v.head.name === name;
+
+/**
+ * Normalize type-description trees before schema validation:
+ * - curried `where(base)(pred)` → two-argument `where(base, pred)`
+ * - destination `Pattern(...)` heads → bootstrap `Facet(...)` (same abstract kind)
+ */
+export function normalizeWhereApplications(value: Value): Value {
+  const v = bare(value);
+  if (v.kind !== "term") return v;
+  const head = bare(v.head);
+  if (
+    head.kind === "term" &&
+    head.head.kind === "symbol" &&
+    head.head.name === "where" &&
+    head.body.length === 1 &&
+    v.body.length === 1
+  ) {
+    return term(
+      "where",
+      normalizeWhereApplications(head.body[0].value),
+      normalizeWhereApplications(v.body[0].value),
+    );
+  }
+  const normalizedHead =
+    head.kind === "symbol" && head.name === "Pattern"
+      ? sym("Facet")
+      : normalizeWhereApplications(v.head);
+  return {
+    kind: "term",
+    head: normalizedHead,
+    body: v.body.map((f) => ({
+      ...f,
+      value: normalizeWhereApplications(f.value),
+    })),
+  };
+}
+
 /**
  * Destination concrete descriptors print as Struct(...).
  * Bootstrap Type(...) rewrites in place, preserving the whole body.
@@ -317,6 +370,7 @@ export const wrapType = (description: Value): Value => {
     return { kind: "term", head: sym("Struct"), body: description.body };
   if (
     hasHead(description, "Facet") ||
+    hasHead(description, "Pattern") ||
     hasHead(description, "Struct") ||
     (description.kind === "symbol" && primitiveAtoms.has(description.name)) ||
     hasHead(description, "Recur") ||
@@ -467,9 +521,10 @@ export function descriptionPattern(
           };
         case "Type":
         case "Struct":
-        case "Facet": {
+        case "Facet":
+        case "Pattern": {
           const kind = v.head.name === "Type" ? "Struct" : v.head.name;
-          const facet = kind === "Facet";
+          const facet = kind === "Facet" || kind === "Pattern";
           const enclosingBoundary = facetBoundary;
           facetBoundary = facet;
           let pattern: Pattern<Value>;
@@ -479,7 +534,7 @@ export function descriptionPattern(
             while (
               input.kind === "term" &&
               input.head.kind === "symbol" &&
-              ["Type", "Struct", "Facet"].includes(input.head.name)
+              ["Type", "Struct", "Facet", "Pattern"].includes(input.head.name)
             )
               input = args(input)[0];
           }
@@ -504,6 +559,38 @@ export function descriptionPattern(
           return domain.reference(
             domain.define(() => pattern, facet, !facet && primitive),
           );
+        }
+        case "where": {
+          // Two-argument where(base, caseName) from normalizeWhereApplications.
+          // Only Predicate enum cases are portable type-description operands.
+          if (args(v).length !== 2)
+            return failure("where requires a base pattern and a Predicate case");
+          const [baseValue, predicateValue] = args(v);
+          const predicate = bare(predicateValue);
+          if (predicate.kind !== "symbol" || !isPredicateCase(predicate.name))
+            throw new LanguageError(
+              "where requires a Predicate case as its second argument",
+              undefined,
+              {
+                code: "E_EXPECTED_PREDICATE",
+                phase: "declaration",
+                notes: [
+                  "Pass a Predicate case such as isNonZero; typed reading does not evaluate operands.",
+                ],
+              },
+            );
+          const enumCase = predicate.name as PredicateCase;
+          const basePattern = child(baseValue, "where base");
+          return {
+            kind: "map",
+            localCaptures: true,
+            identity: ["predicate", enumCase],
+            pattern: basePattern,
+            validate: (fields) =>
+              fields.every((f) => predicateTest(enumCase, f.value)),
+            failure: "value does not satisfy subset " + enumCase,
+            transform: (fields) => fields,
+          };
         }
         case "Literal":
           return domain.literal(args(v)[0]);

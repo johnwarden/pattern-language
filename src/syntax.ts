@@ -337,10 +337,14 @@ export function normal(n: Syntax, indent = 0): string {
       .join(", ");
   const notation: ApplicationNotation<Syntax> = {
     application: (node) => (node.kind === "apply" ? node : undefined),
-    punctuation: (node) =>
-      node.kind === "symbol" && infixPunctuation(node.name)
-        ? (node.quoted ? ":" : "") + node.name
-        : undefined,
+    punctuation: (node) => {
+      // Predicate refinements print as `T .where caseName` (specs/refinement-predicates.md).
+      if (node.kind === "symbol" && !node.quoted && node.name === "where")
+        return ".where";
+      if (node.kind === "symbol" && infixPunctuation(node.name))
+        return (node.quoted ? ":" : "") + node.name;
+      return undefined;
+    },
     render: (node) => normal(node, indent),
     fields: body,
     needsGrouping: (node) => node.kind === "sequence" || node.kind === "form",

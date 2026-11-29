@@ -120,7 +120,7 @@ evidence from their types or earlier explicit checks. The [Predicate enum](refin
 initial refinement predicates. See [refinement evidence](refinement-evidence.md).
 
 ```pattern
-todo test "Abstract refinement and concrete carveout both use named predicates"
+test "Abstract refinement and concrete carveout both use named predicates"
   type NonZeroRational pattern NumericValue .where isNonZero
   type NonZeroId struct NumericValue .where isNonZero
 
@@ -271,7 +271,7 @@ end
 ```
 
 ```pattern
-todo test "parse(Type) on text with .where p does not call p"
+test "parse(Type) on text with .where p does not call p"
   calls = 0
   def p(n :: NumericValue)
     calls = calls + 1

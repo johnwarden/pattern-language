@@ -57,7 +57,7 @@ enum value on its own, use `:isNonZero :: Predicate` or
 `:isSquare :: Predicate`.
 
 ```pattern
-todo test "Refinement descriptors print bare predicate case names"
+test "Refinement descriptors print bare predicate case names"
   p = Pattern(NumericValue .where isNonZero)
   t = Struct(NumericValue .where isNonZero)
   nested = Struct(Box(Pattern(NumericValue .where isNonZero)))
@@ -86,7 +86,7 @@ evidence for a runtime value. See the
 
 ```pattern
 test "Refinements require Predicate operands"
-  todo expect
+  expect
     Int .where unknownPredicate
   fails "E_EXPECTED_PREDICATE"
 
@@ -95,6 +95,8 @@ test "Refinements require Predicate operands"
   fails "E_EXPECTED_PREDICATE"
 
   # Lambdas remain accepted until portable Predicate-only refinements land.
+  # Rejecting them would break TYPE_SCHEMA and many bootstrap refinements that
+  # still use closures; leave this todo until that migration is decided.
   todo expect
     Int .where (n -> True)
   fails "E_EXPECTED_PREDICATE"

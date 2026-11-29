@@ -240,7 +240,7 @@ test("concrete Type cannot disguise an open constraint", () => {
   assert.throws(
     () =>
       run(
-        "Facet(Apply(:R,OpenFields(Fields(),labels: :Maybe,positional: False)))",
+        "Pattern(Apply(:R,OpenFields(Fields(),labels: :Maybe,positional: False)))",
       ),
     /invalid type-description shape/,
   );

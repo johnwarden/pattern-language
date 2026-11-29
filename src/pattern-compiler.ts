@@ -11,6 +11,7 @@ import {
   normal,
   quotePatternHead,
   symbol,
+  isName,
 } from "./syntax.ts";
 import type { Syntax, Field } from "./syntax.ts";
 import { any, combineMatchDetails } from "./pattern.ts";
@@ -19,6 +20,13 @@ import { uniqueCaptures, patternCaptures } from "./pattern-captures.ts";
 import { isSelfEvaluating } from "./primitive-names.ts";
 const anonymousSpread = (node: Syntax) =>
   node.kind === "symbol" && !node.quoted && node.name === "…";
+/** `where(base)(pred)` / `T .where p` — a refinement, not a capture binder. */
+function isWhereApplication(n: Syntax): boolean {
+  if (n.kind !== "apply") return false;
+  let head: Syntax = n.head;
+  while (head.kind === "apply") head = head.head;
+  return isName(head, "where");
+}
 /** Domain adapters supply leaves; all structural pattern syntax is compiled here. */
 export interface PatternDomain<T> {
   atom: (node: Syntax) => Pattern<T>;
@@ -421,6 +429,8 @@ export function bindingPattern(
       // Inline type expressions own their accessors; they do not bind variables
       // in an enclosing destructuring pattern. Full type validation runs later.
       if (isTypeSpecification(n)) return any();
+      // `T .where p` is a type refinement; bare Predicate tags are not captures.
+      if (isWhereApplication(n)) return any();
       if (n.kind === "sequence")
         return {
           kind: "sequence",
