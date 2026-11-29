@@ -170,8 +170,9 @@ export function typeDescription(
       }
       case "map":
         if (p.identity !== undefined) {
-          // Predicate enum cases serialize as where(base, caseName). Printing
-          // rewrites that shape to `base .where caseName`.
+          // Predicate refinements serialize as curried where(base)(caseName),
+          // distinct from an ordinary constructor headed `:where(...)`.
+          // Printing renders the curried form as `base .where caseName`.
           if (
             Array.isArray(p.identity) &&
             p.identity[0] === "predicate" &&
@@ -180,8 +181,11 @@ export function typeDescription(
           ) {
             const base = encode(p.pattern, root);
             const name = p.identity[1];
-            return (bs) =>
-              term("where", base(bs), { kind: "symbol", name });
+            return (bs) => ({
+              kind: "term" as const,
+              head: term("where", base(bs)),
+              body: [{ label: "_1", value: { kind: "symbol" as const, name } }],
+            });
           }
           return unavailable(
             "refinement types need a portable predicate description before serialization",
@@ -327,26 +331,22 @@ const hasHead = (v: Value, name: string): boolean =>
 
 /**
  * Normalize type-description trees before schema validation:
- * - curried `where(base)(pred)` → two-argument `where(base, pred)`
  * - destination `Pattern(...)` heads → bootstrap `Facet(...)` (same abstract kind)
+ *
+ * Curried `where(base)(pred)` stays curried so it stays distinct from an
+ * ordinary `:where(...)` constructor. Literal payloads are inert value data
+ * and are not rewritten.
  */
 export function normalizeWhereApplications(value: Value): Value {
   const v = bare(value);
   if (v.kind !== "term") return v;
   const head = bare(v.head);
-  if (
-    head.kind === "term" &&
-    head.head.kind === "symbol" &&
-    head.head.name === "where" &&
-    head.body.length === 1 &&
-    v.body.length === 1
-  ) {
-    return term(
-      "where",
-      normalizeWhereApplications(head.body[0].value),
-      normalizeWhereApplications(v.body[0].value),
-    );
-  }
+  if (head.kind === "symbol" && head.name === "Literal")
+    return {
+      kind: "term",
+      head: sym("Literal"),
+      body: v.body,
+    };
   const normalizedHead =
     head.kind === "symbol" && head.name === "Pattern"
       ? sym("Facet")
@@ -505,6 +505,42 @@ export function descriptionPattern(
       ];
       return alternatives(choices);
     }
+    // Curried where(base)(caseName) is a refinement. A flat `:where(...)`
+    // term is an ordinary constructor and falls through to the node case.
+    if (
+      v.head.kind === "term" &&
+      v.head.head.kind === "symbol" &&
+      v.head.head.name === "where" &&
+      args(v.head).length === 1 &&
+      args(v).length === 1
+    ) {
+      const baseValue = args(v.head)[0];
+      const predicate = bare(args(v)[0]);
+      if (predicate.kind !== "symbol" || !isPredicateCase(predicate.name))
+        throw new LanguageError(
+          "where requires a Predicate case as its second argument",
+          undefined,
+          {
+            code: "E_EXPECTED_PREDICATE",
+            phase: "declaration",
+            notes: [
+              "Pass a Predicate case such as isNonZero; typed reading does not evaluate operands.",
+            ],
+          },
+        );
+      const enumCase = predicate.name as PredicateCase;
+      const basePattern = child(baseValue, "where base");
+      return {
+        kind: "map",
+        localCaptures: true,
+        identity: ["predicate", enumCase],
+        pattern: basePattern,
+        validate: (fields) =>
+          fields.every((f) => predicateTest(enumCase, f.value)),
+        failure: "value does not satisfy subset " + enumCase,
+        transform: (fields) => fields,
+      };
+    }
     if (v.head.kind === "symbol") {
       switch (v.head.name) {
         case "TreeGrammar":
@@ -559,38 +595,6 @@ export function descriptionPattern(
           return domain.reference(
             domain.define(() => pattern, facet, !facet && primitive),
           );
-        }
-        case "where": {
-          // Two-argument where(base, caseName) from normalizeWhereApplications.
-          // Only Predicate enum cases are portable type-description operands.
-          if (args(v).length !== 2)
-            return failure("where requires a base pattern and a Predicate case");
-          const [baseValue, predicateValue] = args(v);
-          const predicate = bare(predicateValue);
-          if (predicate.kind !== "symbol" || !isPredicateCase(predicate.name))
-            throw new LanguageError(
-              "where requires a Predicate case as its second argument",
-              undefined,
-              {
-                code: "E_EXPECTED_PREDICATE",
-                phase: "declaration",
-                notes: [
-                  "Pass a Predicate case such as isNonZero; typed reading does not evaluate operands.",
-                ],
-              },
-            );
-          const enumCase = predicate.name as PredicateCase;
-          const basePattern = child(baseValue, "where base");
-          return {
-            kind: "map",
-            localCaptures: true,
-            identity: ["predicate", enumCase],
-            pattern: basePattern,
-            validate: (fields) =>
-              fields.every((f) => predicateTest(enumCase, f.value)),
-            failure: "value does not satisfy subset " + enumCase,
-            transform: (fields) => fields,
-          };
         }
         case "Literal":
           return domain.literal(args(v)[0]);

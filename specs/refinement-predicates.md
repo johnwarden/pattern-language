@@ -70,6 +70,19 @@ test "Refinement descriptors print bare predicate case names"
 end
 ```
 
+```pattern
+test "Literal Predicate case names stay quoted outside .where"
+  caseName = Struct(:isNonZero)
+  expect toString(Type)(caseName) is "Struct(:isNonZero)"
+  assert parse(Type)(toString(Type)(caseName)) === caseName
+  assert Struct(:isNonZero) === caseName
+
+  expect toString(Type)(Predicate) is "Struct(:isNegative | :isNonZero | :isPositive | :isSquare)"
+  assert parse(Type)(toString(Type)(Predicate)) === Predicate
+  assert Struct(:isNegative | :isNonZero | :isPositive | :isSquare) === Predicate
+end
+```
+
 Numeric formats supply any additional fit cases and their tests with
 the corresponding types. Facet predicates such as `isSquare` ship with
 the structural facet contracts. This spec leaves the full enum inventory
@@ -94,12 +107,24 @@ test "Refinements require Predicate operands"
     Int .where "isNonZero"
   fails "E_EXPECTED_PREDICATE"
 
-  # Lambdas remain accepted until portable Predicate-only refinements land.
-  # Rejecting them would break TYPE_SCHEMA and many bootstrap refinements that
-  # still use closures; leave this todo until that migration is decided.
+  # Predicate enums for refinements are temporary. Function literals should
+  # come back once implemented; do not migrate bootstrap closures onto enums.
   todo expect
     Int .where (n -> True)
   fails "E_EXPECTED_PREDICATE"
+end
+```
+
+```pattern
+test "Ordinary :where constructors stay distinct from refinements"
+  type T struct :where(String, String)
+  s = toString(Type)(T)
+  u = parse(Type)(s)
+  direct = "Struct(:where(String, String))"
+
+  assert T == u
+  expect s is "Struct(:where(String, String))"
+  assert parse(Type)(direct) == T
 end
 ```
 

@@ -4089,7 +4089,7 @@ export class Interpreter {
     if (description.kind === "type") return description;
     if (description.kind === "symbol" && primitiveNames.has(description.name))
       return this.primitives.get(primitiveNames.get(description.name)!)!;
-    // Curried where(base)(case) from printed `.where` text → two-arg form.
+    // Pattern(...) → Facet(...); leave curried where(base)(case) intact.
     description = normalizeWhereApplications(description);
     const pattern = descriptionPattern(description, {
       validate: validateDescription,

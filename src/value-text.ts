@@ -495,33 +495,44 @@ function descriptionSyntax(
         kind: "symbol",
         name: v.name,
         quoted: head
-          ? !/^\p{Lu}/u.test(v.name) &&
-            !["|", "[]", "{}", "where"].includes(v.name)
-          : !isSelfEvaluating(v.name) &&
-            !referenceNames.has(v.name) &&
-            // Predicate enum cases print bare after `.where` (refinement-predicates.md).
-            !isPredicateCase(v.name),
+          ? !/^\p{Lu}/u.test(v.name) && !["|", "[]", "{}"].includes(v.name)
+          : !isSelfEvaluating(v.name) && !referenceNames.has(v.name),
       };
     if (v.kind === "literal") return literal(v);
     if (v.kind === "term") {
       const rewritten = rewrite?.(v, (x) => go(x));
       if (rewritten) return rewritten;
-      // where(base, caseName) → base .where caseName (curried apply for the printer).
+      // Curried where(base)(caseName) → `base .where caseName`. Bare Predicate
+      // case names are only unquoted as the right operand of `.where`.
       if (
-        v.head.kind === "symbol" &&
-        v.head.name === "where" &&
-        v.body.length === 2 &&
-        v.body[0].label === "_1" &&
-        v.body[1].label === "_2"
+        v.head.kind === "term" &&
+        v.head.head.kind === "symbol" &&
+        v.head.head.name === "where" &&
+        v.head.body.length === 1 &&
+        v.body.length === 1 &&
+        v.body[0].label === "_1"
       ) {
+        const predicate = v.body[0].value;
         return {
           kind: "apply",
           head: {
             kind: "apply",
             head: { kind: "symbol", name: "where", quoted: false },
-            body: [{ label: "_1", value: go(v.body[0].value) }],
+            body: [{ label: "_1", value: go(v.head.body[0].value) }],
           },
-          body: [{ label: "_1", value: go(v.body[1].value) }],
+          body: [
+            {
+              label: "_1",
+              value:
+                predicate.kind === "symbol" && isPredicateCase(predicate.name)
+                  ? {
+                      kind: "symbol",
+                      name: predicate.name,
+                      quoted: false,
+                    }
+                  : go(predicate),
+            },
+          ],
         };
       }
       const headSyntax = go(v.head, true);

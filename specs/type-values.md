@@ -283,6 +283,22 @@ test "parse(Type) on text with .where p does not call p"
 end
 ```
 
+```pattern
+test "Literal payloads keep Pattern and where application structure"
+  patternLiteral = parse(Type)("Struct(Literal(Pattern(A)))")
+  patternValue = parse(patternLiteral)("Node(Pattern, {A})")
+  assert patternValue === Pattern(:A)
+  assert patternValue .matches patternLiteral
+  assert parse(Type)(toString(Type)(patternLiteral)) === patternLiteral
+
+  whereLiteral = parse(Type)("Struct(Literal(where(A)(B)))")
+  whereValue = parse(whereLiteral)("where(A)(B)")
+  assert whereValue .matches whereLiteral
+  expect toString(whereLiteral)(whereValue) is "A .where B"
+  assert parse(Type)(toString(Type)(whereLiteral)) === whereLiteral
+end
+```
+
 ## Declarations, normalization, and identity
 
 A `type Name struct P` or `type Name pattern P` declaration binds
