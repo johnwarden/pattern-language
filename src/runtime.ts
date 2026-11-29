@@ -116,14 +116,19 @@ import {
   rationalToNumber,
   isNumeric,
   syntaxNumber,
+  compareNumeric,
 } from "./values.ts";
 import {
   exactArithmetic,
   fixedIntegerArithmetic,
   fitsFixedInteger,
+  fitsFixedNumeric,
+  isFixedNumericKind,
   isRational,
   negateNumeric,
   powFixedInteger,
+  promoteArithmeticKinds,
+  fixedNumericTypeName,
 } from "./rational.ts";
 import type { FixedIntegerKind } from "./rational.ts";
 import {
@@ -919,18 +924,8 @@ export class Interpreter {
           name,
           [1, 1],
           ([a, b]) => {
-            const space = concreteSpace(a) ?? concreteSpace(b);
-            const other = concreteSpace(b);
-            if (
-              concreteSpace(a) &&
-              other &&
-              typeIdentity(concreteSpace(a)!) !== typeIdentity(other)
-            )
-              throw new LanguageError(
-                "arithmetic requires the same concrete numeric type; use an explicit conversion",
-                undefined,
-                { code: "E_INCOMPARABLE_TYPES" },
-              );
+            const leftSpace = concreteSpace(a);
+            const rightSpace = concreteSpace(b);
             a = unwrap(a);
             b = unwrap(b);
             if (
@@ -945,7 +940,10 @@ export class Interpreter {
               return this.ascribeString(valLiteral(a.value + b.value));
             }
             if (
-              (name === "/" || name === "%" || name === "div" || name === "flDiv") &&
+              (name === "/" ||
+                name === "%" ||
+                name === "div" ||
+                name === "flDiv") &&
               !predicateTest("isNonZero", b)
             )
               throw new LanguageError(
@@ -953,7 +951,42 @@ export class Interpreter {
                 undefined,
                 { code: "E_REFINEMENT_FAILED", phase: "match" },
               );
-            if (!space || space.numeric === "rational") {
+            const leftKind =
+              leftSpace?.numeric && isFixedNumericKind(leftSpace.numeric)
+                ? leftSpace.numeric
+                : leftSpace?.numeric === "rational"
+                  ? ("rational" as const)
+                  : asNumeric(a)
+                    ? ("rational" as const)
+                    : undefined;
+            const rightKind =
+              rightSpace?.numeric && isFixedNumericKind(rightSpace.numeric)
+                ? rightSpace.numeric
+                : rightSpace?.numeric === "rational"
+                  ? ("rational" as const)
+                  : asNumeric(b)
+                    ? ("rational" as const)
+                    : undefined;
+            // Exponentiation keeps same-format fixed integer behavior.
+            if (name === "^") {
+              const space = leftSpace ?? rightSpace;
+              if (
+                space &&
+                (space.numeric === "int32" ||
+                  space.numeric === "int64" ||
+                  space.numeric === "uint64")
+              ) {
+                const left = asRational(a),
+                  right = asRational(b);
+                if (!left || !right)
+                  throw new LanguageError("expected a number");
+                const result = powFixedInteger(left, right, space.numeric);
+                if (!fitsFixedInteger(result, space.numeric))
+                  throw new LanguageError("integer overflow", undefined, {
+                    code: "E_OVERFLOW",
+                  });
+                return this.check(space, valLiteral(result));
+              }
               const left = asNumeric(a),
                 right = asNumeric(b);
               if (!left || !right) throw new LanguageError("expected a number");
@@ -963,35 +996,137 @@ export class Interpreter {
                 : single(this.ascribeNumeric(value));
             }
             if (
-              space.numeric === "int32" ||
-              space.numeric === "int64" ||
-              space.numeric === "uint64"
+              name === "+" ||
+              name === "-" ||
+              name === "*" ||
+              name === "%" ||
+              name === "/"
             ) {
-              if (name === "/")
+              const resultKind = promoteArithmeticKinds(leftKind, rightKind);
+              if (!resultKind)
                 throw new LanguageError(
-                  "no applicable function /: division on " +
-                    space.name +
-                    " is unavailable until Ratio support lands",
+                  "arithmetic requires an explicit conversion between " +
+                    (leftSpace?.name ?? "NumericValue") +
+                    " and " +
+                    (rightSpace?.name ?? "NumericValue"),
                   undefined,
                   { code: "E_NO_METHOD" },
                 );
-              const left = asRational(a),
-                right = asRational(b);
-              if (!left || !right) throw new LanguageError("expected a number");
-              const result =
-                name === "^"
-                  ? powFixedInteger(left, right, space.numeric)
-                  : fixedIntegerArithmetic(name, left, right);
-              if (!fitsFixedInteger(result, space.numeric))
-                throw new LanguageError("integer overflow", undefined, {
-                  code: "E_OVERFLOW",
-                });
-              return this.check(space, valLiteral(result));
+              // Mixed fixed + NumericValue: the exact operand must fit the fixed format.
+              if (
+                isFixedNumericKind(resultKind) &&
+                (name === "+" || name === "-" || name === "*" || name === "%")
+              ) {
+                if (
+                  isFixedNumericKind(leftKind) &&
+                  !isFixedNumericKind(rightKind)
+                ) {
+                  const rightExact = asNumeric(b);
+                  if (
+                    !rightExact ||
+                    !fitsFixedNumeric(rightExact, leftKind)
+                  )
+                    throw new LanguageError(
+                      "not exactly representable as " +
+                        fixedNumericTypeName(leftKind),
+                      undefined,
+                      { code: "E_NOT_EXACTLY_REPRESENTABLE" },
+                    );
+                } else if (
+                  isFixedNumericKind(rightKind) &&
+                  !isFixedNumericKind(leftKind)
+                ) {
+                  const leftExact = asNumeric(a);
+                  if (!leftExact || !fitsFixedNumeric(leftExact, rightKind))
+                    throw new LanguageError(
+                      "not exactly representable as " +
+                        fixedNumericTypeName(rightKind),
+                      undefined,
+                      { code: "E_NOT_EXACTLY_REPRESENTABLE" },
+                    );
+                }
+              }
+              if (resultKind === "rational") {
+                const left = asNumeric(a),
+                  right = asNumeric(b);
+                if (!left || !right)
+                  throw new LanguageError("expected a number");
+                const value = valLiteral(exactArithmetic(name, left, right));
+                const space =
+                  leftSpace?.numeric === "rational"
+                    ? leftSpace
+                    : rightSpace?.numeric === "rational"
+                      ? rightSpace
+                      : undefined;
+                return space
+                  ? this.check(space, value)
+                  : single(this.ascribeNumeric(value));
+              }
+              if (
+                resultKind === "int32" ||
+                resultKind === "int64" ||
+                resultKind === "uint64"
+              ) {
+                if (name === "/")
+                  throw new LanguageError(
+                    "no applicable function /: division on " +
+                      fixedNumericTypeName(resultKind) +
+                      " is unavailable until Ratio support lands",
+                    undefined,
+                    { code: "E_NO_METHOD" },
+                  );
+                const left = asRational(a),
+                  right = asRational(b);
+                if (!left || !right)
+                  throw new LanguageError("expected a number");
+                const result = fixedIntegerArithmetic(name, left, right);
+                if (!fitsFixedInteger(result, resultKind))
+                  throw new LanguageError("integer overflow", undefined, {
+                    code: "E_OVERFLOW",
+                  });
+                return this.check(
+                  this.primitives.get(fixedNumericTypeName(resultKind))!,
+                  valLiteral(result),
+                );
+              }
+              // Float result: project to exact payloads, compute, round once.
+              if (name === "/" || name === "%") {
+                // Same-format float path keeps the prior JS implementation until
+                // underflow/Ratio slices land; mixed float/% still round once.
+              }
+              const leftExact = asNumeric(a);
+              const rightExact = asNumeric(b);
+              if (!leftExact || !rightExact)
+                throw new LanguageError("expected a number");
+              if (
+                leftSpace &&
+                rightSpace &&
+                typeIdentity(leftSpace) === typeIdentity(rightSpace) &&
+                (name === "/" || name === "%")
+              ) {
+                let result = op(numeric(a), numeric(b));
+                if (resultKind === "float32") result = Math.fround(result);
+                const value = checked(result);
+                return this.check(
+                  this.primitives.get(fixedNumericTypeName(resultKind))!,
+                  value,
+                );
+              }
+              const exact = exactArithmetic(name, leftExact, rightExact);
+              if (!isRational(exact))
+                throw new LanguageError("expected a real result");
+              const rounded =
+                resultKind === "float32"
+                  ? Math.fround(rationalToNumber(exact))
+                  : rationalToNumber(exact);
+              if (!Number.isFinite(rounded))
+                throw new LanguageError("result exceeds safe numeric range");
+              return this.check(
+                this.primitives.get(fixedNumericTypeName(resultKind))!,
+                checked(rounded),
+              );
             }
-            let result = op(numeric(a), numeric(b));
-            if (space?.numeric === "float32") result = Math.fround(result);
-            const value = checked(result);
-            return space ? this.check(space, value) : value;
+            throw new LanguageError("expected a number");
           },
           (xs) => !this.materializeType(xs[0].value),
         ),
@@ -1000,6 +1135,15 @@ export class Interpreter {
       scope.bindings.set(
         name,
         this.native(name, [1, 1], ([a, b]) => {
+          if (name === "==" || name === "!=") {
+            const left = asNumeric(a),
+              right = asNumeric(b);
+            if (left && right) {
+              const same =
+                compareNumeric(left, right) === 0;
+              return this.boolean(name === "==" ? same : !same);
+            }
+          }
           if (
             name !== "==" &&
             name !== "!=" &&
@@ -1800,7 +1944,39 @@ export class Interpreter {
           requireAvailable(n, lookup, captureNames);
         return singleton(bound);
       }
-      if (candidates.length)
+      if (candidates.length) {
+        // Arithmetic and comparison natives are first-class so saved partials
+        // such as `add = +` work for mixed arithmetic (D04). Other natives and
+        // user-defined methods still require an explicit closure wrapper.
+        const VALUE_NATIVES = new Set([
+          "+",
+          "-",
+          "*",
+          "/",
+          "%",
+          "^",
+          "==",
+          "!=",
+          "===",
+          "!==",
+          "<",
+          ">",
+          "<=",
+          ">=",
+          "negate",
+        ]);
+        const natives = candidates.filter((c) => c.kind === "native");
+        if (
+          natives.length === candidates.length &&
+          natives.every((c) => VALUE_NATIVES.has(c.name))
+        ) {
+          if (natives.length === 1) return singleton(natives[0]);
+          return singleton({
+            kind: "overload",
+            name: n.name,
+            candidates: natives,
+          });
+        }
         throw new LanguageError(
           "defined function " + n.name + " cannot be used as a value",
           n.span,
@@ -1811,6 +1987,7 @@ export class Interpreter {
             ],
           },
         );
+      }
       throw new LanguageError("unbound name: " + n.name, n.span, {
         code: "E_UNBOUND_NAME",
       });

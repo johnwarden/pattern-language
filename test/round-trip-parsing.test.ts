@@ -407,8 +407,12 @@ test("narrowing preserves concrete identity and abstract text round trips", () =
     "(True, True, True)",
   );
   assert.throws(
-    () => run("(x :: Any) = 3 :: Int\n(v :: Int) = x\nv == (3 :: Float)"),
+    () => run("(x :: Any) = 3 :: Int\n(v :: Int) = x\nv === (3 :: Float)"),
     /different concrete types/,
+  );
+  assert.equal(
+    run("(x :: Any) = 3 :: Int\n(v :: Int) = x\nv == (3 :: Float)"),
+    "True",
   );
   assert.throws(
     () => run("x = 3 :: Int\n:(v :: t) = x\nv"),

@@ -12,19 +12,38 @@ import {
 } from "./syntax.ts";
 import type { Syntax, Field } from "./syntax.ts";
 import type { TypeValue, Closure, Value, Candidate } from "./values.ts";
-import { Scope, unwrap, asNumeric, equal, valSymbol } from "./values.ts";
-import { isRational } from "./rational.ts";
+import {
+  Scope,
+  unwrap,
+  asNumeric,
+  equal,
+  valSymbol,
+  concreteSpace,
+} from "./values.ts";
+import {
+  isRational,
+  fitsFixedNumeric,
+  isFixedNumericKind,
+  fitPredicateFor,
+  type FixedNumericKind,
+} from "./rational.ts";
 import type { Pattern } from "./pattern.ts";
 import { runtimeDependency, patternExpressions } from "./availability.ts";
 
-/** Initial Predicate enum cases from specs/refinement-predicates.md.
- * `isNegative` is also required by overload-disjointness examples in type-values.
+/** Predicate enum cases: initial refinement cases plus fixed-format fit cases
+ * from specs/fixed-precision-numbers.md. `isNegative` is also required by
+ * overload-disjointness examples in type-values.
  */
 export const PREDICATE_CASES = [
   "isNonZero",
   "isPositive",
   "isNegative",
   "isSquare",
+  "fitsInt32",
+  "fitsInt64",
+  "fitsUInt64",
+  "fitsFloat32",
+  "fitsFloat64",
 ] as const;
 export type PredicateCase = (typeof PREDICATE_CASES)[number];
 
@@ -962,6 +981,184 @@ function requirePatternEvidence(
 
 /** Native operators whose trailing operand requires isNonZero evidence. */
 const NONZERO_DIVISOR_OPS = new Set(["/", "%", "div", "flDiv"]);
+/** Native arithmetic that may demand a fit predicate on a NumericValue operand. */
+const MIXED_FIT_OPS = new Set(["+", "-", "*", "/", "%", "div", "flDiv"]);
+
+/** Walk a type (and its pattern) for a fixed or rational numeric kind. */
+function numericKindFromType(
+  type: TypeValue,
+): FixedNumericKind | "rational" | undefined {
+  const direct = type.numeric ?? type.baseType?.numeric;
+  if (isFixedNumericKind(direct)) return direct;
+  if (direct === "rational" || type.name === "NumericValue") return "rational";
+  if (type.baseType) {
+    const nested = numericKindFromType(type.baseType);
+    if (nested) return nested;
+  }
+  if (type.unionMembers?.length) {
+    const kinds = type.unionMembers
+      .map((member) => numericKindFromType(member))
+      .filter((k): k is FixedNumericKind | "rational" => k !== undefined);
+    if (kinds.length && kinds.every((k) => k === kinds[0])) return kinds[0];
+  }
+  // Named `pattern Float .where …` declarations keep identity on a ref and
+  // may omit numeric metadata; recover it from the pattern body.
+  try {
+    const pattern = type.pattern();
+    const seen = new Set<unknown>();
+    const walk = (
+      p: Pattern<Value>,
+    ): FixedNumericKind | "rational" | undefined => {
+      const key = "key" in p ? p.key : p;
+      if (seen.has(key)) return;
+      seen.add(key);
+      switch (p.kind) {
+        case "map":
+          return walk(p.pattern);
+        case "ref":
+          if (
+            p.referent &&
+            typeof p.referent === "object" &&
+            "kind" in p.referent &&
+            (p.referent as TypeValue).kind === "type"
+          )
+            return numericKindFromType(p.referent as TypeValue);
+          return walk(p.resolve());
+        case "union": {
+          // Single-member abstract unions such as `pattern Float .where …`
+          // still denote that member's numeric kind.
+          if (p.choices.length === 1) return walk(p.choices[0]);
+          const kinds = p.choices
+            .map((choice) => walk(choice))
+            .filter((k): k is FixedNumericKind | "rational" => k !== undefined);
+          if (kinds.length && kinds.every((k) => k === kinds[0]))
+            return kinds[0];
+          return;
+        }
+        case "capture":
+        case "label":
+        case "row":
+          return walk(p.pattern);
+        case "test": {
+          const identity = p.identity;
+          if (Array.isArray(identity) && identity[0] === "primitive") {
+            const kind = identity[1];
+            if (isFixedNumericKind(kind) || kind === "rational") return kind;
+          }
+          return;
+        }
+        default:
+          return;
+      }
+    };
+    return walk(pattern);
+  } catch {
+    return;
+  }
+}
+
+/**
+ * True when the operand is positively a bare NumericValue (or refinement of
+ * it). Unknown computed expressions are not treated as NumericValue operands;
+ * mixed-fit evidence applies only to known exact operands.
+ */
+function isBareNumericValueOperand(
+  expression: Syntax,
+  env: Scope,
+  resolveType: TypeResolver,
+): boolean {
+  const annotation = binary(expression, "::");
+  if (annotation) {
+    try {
+      const type = resolveType(annotation[1], env);
+      return numericKindFromType(type) === "rational";
+    } catch {
+      return false;
+    }
+  }
+  if (expression.kind === "literal") return true;
+  const name = bareDesignator(expression);
+  if (!name) return false;
+  const binding = env.get(name.name);
+  if (!(binding && "kind" in binding)) return false;
+  if (binding.kind === "slot" && binding.type?.kind === "type")
+    return numericKindFromType(binding.type) === "rational";
+  const space = concreteSpace(binding as Value);
+  if (isFixedNumericKind(space?.numeric)) return false;
+  return space?.numeric === "rational" || !!asNumeric(binding as Value);
+}
+
+/** Static numeric kind of an operand expression, when known. */
+function operandNumericKind(
+  expression: Syntax,
+  env: Scope,
+  resolveType: TypeResolver,
+): FixedNumericKind | "rational" | undefined {
+  const annotation = binary(expression, "::");
+  if (annotation) {
+    try {
+      return numericKindFromType(resolveType(annotation[1], env));
+    } catch {
+      /* type errors surface elsewhere */
+    }
+  }
+  const name = bareDesignator(expression);
+  if (name) {
+    const binding = env.get(name.name);
+    if (binding && "kind" in binding) {
+      if (binding.kind === "slot" && binding.type?.kind === "type")
+        return numericKindFromType(binding.type);
+      const space = concreteSpace(binding as Value);
+      const kind = space?.numeric;
+      if (isFixedNumericKind(kind)) return kind;
+      if (kind === "rational") return "rational";
+      if (asNumeric(binding as Value)) return "rational";
+    }
+  }
+  if (expression.kind === "literal") return "rational";
+  // Computed expressions without a static type leave the kind unknown.
+  return undefined;
+}
+
+function requireFitEvidenceOnOperand(
+  operand: Syntax,
+  fixedKind: FixedNumericKind,
+  evidence: EvidenceMap,
+  bound: Set<string>,
+  runtimeNames: RuntimeNames,
+  env: Scope,
+  binders: CaptureNames,
+): void {
+  const dependency = runtimeSubject(
+    operand,
+    env,
+    binders,
+    bound,
+    runtimeNames,
+  );
+  if (!dependency) return;
+  const required = new Set<PredicateId>([fitPredicateFor(fixedKind)]);
+  if (
+    !isDirectRuntimeDesignator(operand, dependency.name) ||
+    !hasEvidence(evidence, dependency.name, required, env)
+  )
+    throw new LanguageError(
+      "missing refinement evidence for " +
+        (isDirectRuntimeDesignator(operand, dependency.name)
+          ? dependency.name
+          : "computed value from " + dependency.name),
+      operand.span,
+      {
+        code: "E_NO_METHOD",
+        phase: "declaration",
+        notes: [
+          "A runtime NumericValue needs " +
+            fitPredicateFor(fixedKind) +
+            " evidence for mixed fixed-format arithmetic.",
+        ],
+      },
+    );
+}
 
 function requireCallEvidence(
   call: Syntax,
@@ -1018,6 +1215,57 @@ function requireCallEvidence(
             },
           );
       }
+    }
+  }
+  if (MIXED_FIT_OPS.has(head.name)) {
+    const left =
+      packs.length >= 2 && packs[0].length === 1
+        ? packs[0][0].value
+        : packs[0]?.length >= 2
+          ? packs[0][0].value
+          : undefined;
+    const right =
+      packs.length >= 2 && packs[1].length === 1
+        ? packs[1][0].value
+        : packs[0]?.length >= 2
+          ? packs[0][1].value
+          : undefined;
+    // Incomplete partials wait until the second operand is known.
+    if (left && right) {
+      const leftKind = operandNumericKind(left, env, resolveType);
+      const rightKind = operandNumericKind(right, env, resolveType);
+      const leftFixed = isFixedNumericKind(leftKind) ? leftKind : undefined;
+      const rightFixed = isFixedNumericKind(rightKind) ? rightKind : undefined;
+      // Fit evidence applies to bare NumericValue operands only. A Float /
+      // Int refinement such as NonZeroFloat is already a fixed-format value.
+      if (
+        leftFixed &&
+        rightKind === "rational" &&
+        isBareNumericValueOperand(right, env, resolveType)
+      )
+        requireFitEvidenceOnOperand(
+          right,
+          leftFixed,
+          evidence,
+          bound,
+          runtimeNames,
+          env,
+          binders,
+        );
+      else if (
+        rightFixed &&
+        leftKind === "rational" &&
+        isBareNumericValueOperand(left, env, resolveType)
+      )
+        requireFitEvidenceOnOperand(
+          left,
+          rightFixed,
+          evidence,
+          bound,
+          runtimeNames,
+          env,
+          binders,
+        );
     }
   }
   const closures = callableClosures(head.name, env);
@@ -1216,7 +1464,7 @@ function argumentMayMeet(
   );
 }
 
-/** Boolean tests for the initial Predicate cases. */
+/** Boolean tests for Predicate enum cases. */
 export function predicateTest(name: PredicateCase, value: Value): boolean {
   const v = unwrap(value);
   if (name === "isSquare") {
@@ -1231,6 +1479,25 @@ export function predicateTest(name: PredicateCase, value: Value): boolean {
   if (name === "isNonZero") {
     if (isRational(n)) return n.n !== 0n;
     return n.real.n !== 0n || n.imaginary.n !== 0n;
+  }
+  if (
+    name === "fitsInt32" ||
+    name === "fitsInt64" ||
+    name === "fitsUInt64" ||
+    name === "fitsFloat32" ||
+    name === "fitsFloat64"
+  ) {
+    const kind =
+      name === "fitsInt32"
+        ? "int32"
+        : name === "fitsInt64"
+          ? "int64"
+          : name === "fitsUInt64"
+            ? "uint64"
+            : name === "fitsFloat32"
+              ? "float32"
+              : "float64";
+    return fitsFixedNumeric(n, kind);
   }
   if (!isRational(n)) return false;
   if (name === "isNegative") return n.n < 0n;

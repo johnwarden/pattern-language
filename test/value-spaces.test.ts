@@ -54,7 +54,7 @@ test("a subset preserves its base concrete space", () => {
   );
 });
 test("numeric spaces have explicit conversion and different arithmetic", () => {
-  incomparable("x = 10 :: Float\ny = 10 :: Int\nx == y");
+  assert.equal(run("x = 10 :: Float\ny = 10 :: Int\nx == y"), "True");
   assert.equal(
     run(
       "x = 10 :: (Float .where (n -> isInt64(n)))\ny = 10 :: Int\nx.toInt == y",
@@ -62,10 +62,13 @@ test("numeric spaces have explicit conversion and different arithmetic", () => {
     "True",
   );
   assert.equal(run("x = 5 :: Float\ny = 2 :: Float\nx / y"), "2.5");
-  incomparable("(1 :: Float32) == (1 :: Float)");
+  assert.equal(run("(1 :: Float32) == (1 :: Float)"), "True");
 });
 test("typed arithmetic preserves identity", () => {
-  incomparable("x = 1 :: Int\ny = 2 :: Int\nz = x + y\nz == (3 :: Float)");
+  assert.equal(
+    run("x = 1 :: Int\ny = 2 :: Int\nz = x + y\nz == (3 :: Float)"),
+    "True",
+  );
 });
 test("type-producing blocks keep recursive self references alive", () => {
   assert.equal(
@@ -115,7 +118,7 @@ test("refinement failures and arithmetic mismatches report errors", () => {
     () => run("10.5 :: (Float .where (n -> isInt64(n)))"),
     /subset/,
   );
-  incomparable("(1 :: Float) + (2 :: Int)");
+  assert.equal(run("(1 :: Float) + (2 :: Int)"), "3");
   assert.equal(run("(1 :: Float) .matches (type Int)"), "False");
 });
 test("a failed refinement does not suppress a different union alternative", () => {

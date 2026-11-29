@@ -253,7 +253,8 @@ test("abstract order is total inside a common domain but concrete cross-space co
     ),
     "(False, True, True)",
   );
-  rejects("(1 :: Int) == (1 :: Float)", "E_INCOMPARABLE_TYPES");
+  rejects("(1 :: Int) === (1 :: Float)", "E_INCOMPARABLE_TYPES");
+  assert.equal(run("(1 :: Int) == (1 :: Float)"), "True");
 });
 
 test("closed serialization rejects extra labels in a fresh environment", () => {

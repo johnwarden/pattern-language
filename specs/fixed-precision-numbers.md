@@ -259,7 +259,7 @@ erased. Calls designate their arguments against the union of those domains
 under [the refinement evidence rules](refinement-evidence.md#union-bindings-and-overloaded-calls).
 
 ```pattern
-todo test "A saved addition partial accepts direct and mixed second operands"
+test "A saved addition partial accepts direct and mixed second operands"
   type Fits64 pattern NumericValue .where fitsInt64
   n = 41 :: Int
   (one :: Fits64) = 1
@@ -280,7 +280,7 @@ todo test "A saved addition partial accepts direct and mixed second operands"
   expect addToN(0.5) fails "E_NOT_EXACTLY_REPRESENTABLE"
 end
 
-todo test "A computed NumericValue constant can establish mixed integer fit"
+test "A computed NumericValue constant can establish mixed integer fit"
   n = 41 :: Int64
   raw = 0 + 1
   expect n + raw is 42 :: Int64
@@ -290,7 +290,7 @@ todo test "A computed NumericValue constant can establish mixed integer fit"
   expect saved(n) is 42 :: Int64
 end
 
-todo test "A runtime NumericValue needs fit evidence for a mixed integer call"
+test "A runtime NumericValue needs fit evidence for a mixed integer call"
   type Fits64 pattern NumericValue .where fitsInt64
   n = 41 :: Int64
   def checked(raw :: NumericValue)
@@ -319,7 +319,7 @@ todo test "A runtime NumericValue needs fit evidence for a mixed integer call"
   fails "E_NO_METHOD"
 end
 
-todo test "Mixed integer literal fit requires both integrality and range"
+test "Mixed integer literal fit requires both integrality and range"
   n = 1 :: Int32
   u = 1 :: UInt64
   expect n + 2147483648 fails "E_NOT_EXACTLY_REPRESENTABLE"
@@ -328,7 +328,7 @@ todo test "Mixed integer literal fit requires both integrality and range"
   expect (2147483647 :: Int32) + 1 fails "E_OVERFLOW"
 end
 
-todo test "Mixed arithmetic chooses a format without rounding input operands"
+test "Mixed arithmetic chooses a format without rounding input operands"
   narrow = 1 :: Int32
   wide = 2 :: Int64
   single = 0.5 :: Float32
@@ -337,7 +337,7 @@ todo test "Mixed arithmetic chooses a format without rounding input operands"
   exactlyPowerOfTwo = 9007199254740992 :: Float64
 
   expect narrow + wide is 3 :: Int64
-  expect single + double is 0.75 :: Float64
+  expect single + double is 3/4 :: Float64
   expect wide + single is 2.5 :: Float64
   assert (double - narrow) == (0 - 0.75)
   expect large - exactlyPowerOfTwo is 1 :: Float64
@@ -430,9 +430,10 @@ true branch. These rules apply before evaluation, including calls through
 successive packs or saved partials. A fraction atom with a zero denominator
 fails during reading with `E_SYNTAX`.
 
-Fixed-width arithmetic depends on the implementation of refinement
-predicates, evidence, and refined signatures. Its executable contracts
-remain todo until those facilities are available.
+Fixed-width mixed `+`, `-`, and `*` use fit predicates and refinement
+evidence. Integer `/` into `RatioW`, `.div` / `.flDiv`, remainder edge
+cases, float underflow, and ratio formats remain todo until those
+facilities land.
 
 ## Integer division and remainder
 
@@ -470,7 +471,7 @@ The remainder is zero and fits its format.
 Paired quotient-and-remainder operators are not in the initial prelude.
 
 ```pattern
-todo test "Float64 operands designate exactly and results round"
+test "Float64 operands designate exactly and results round"
   x = 1 :: Float64
   expect x + 0.1 fails "E_NOT_EXACTLY_REPRESENTABLE"
   expect x + 0f0.1 is 0f1.1 :: Float64
@@ -700,7 +701,7 @@ test "An Int refinement can order its input against an exact zero"
   assert not((0 :: Int) .matches PositiveInt)
 end
 
-todo test "Numeric equality applies to literal and bound NumericValues"
+test "Numeric equality applies to literal and bound NumericValues"
   n = 2 :: Int
   two = 2
   expect n === 2 fails "E_INCOMPARABLE_TYPES"
@@ -752,8 +753,7 @@ test "Bootstrap Int addition preserves its operand format"
 end
 
 test "An exact literal can be added to Int"
-  legacy expect (3 :: Int) + 1 fails "same concrete numeric type"
-  todo expect (3 :: Int) + 1 is 4 :: Int64
+  expect (3 :: Int) + 1 is 4 :: Int64
 end
 
 test "Inexact Float designation"
@@ -766,13 +766,11 @@ test "A literal with several fixed formats is ambiguous in Number"
 end
 
 test "An exact literal can be added to Float32"
-  legacy expect float32(0.5) + 0.5 fails "same concrete numeric type"
-  todo expect float32(0.5) + 0.5 is 1 :: Float32
+  expect float32(0.5) + 0.5 is 1 :: Float32
 end
 
 test "Float32 equality compares magnitudes with an exact literal"
-  legacy expect float32(0.5) == 0.5 fails "different concrete types cannot be compared"
-  todo expect float32(0.5) == 0.5 is True :: Bool
+  expect float32(0.5) == 0.5 is True :: Bool
 end
 
 test "Numeric conversions preserve format and equality compares magnitudes"
@@ -795,8 +793,7 @@ test "Numeric conversions preserve format and equality compares magnitudes"
     type UInt64
   is UInt64 :: Type
 
-  legacy expect float32(0.5) == float64(0.5) fails "E_INCOMPARABLE_TYPES"
-  todo expect float32(0.5) == float64(0.5) is True :: Bool
+  expect float32(0.5) == float64(0.5) is True :: Bool
 end
 
 test "C03 exact designation differs from rounding"
