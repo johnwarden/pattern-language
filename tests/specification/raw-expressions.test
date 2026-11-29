@@ -1,10 +1,5 @@
 test "Raw runtime expressions can be interpreted as concrete values"
-  legacy expect
-    e = Rect(2, 2)
-    e
-  is Rect(2, 2) :: Expression
-
-  todo expect
+  expect
     e = Rect(2, 2)
     e
   fails "E_UNTYPED_EXPRESSION"

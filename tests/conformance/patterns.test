@@ -1,5 +1,5 @@
 test "independent captures"
-  Pair(x, y) = Pair(1, 2)
+  Pair(x, y) = Pair(1, 2) :: Expression
 
   expect x is 1 :: NumericValue
   expect y is 2 :: NumericValue

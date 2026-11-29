@@ -45,12 +45,14 @@ end
 
 test "Patterns as values"
   p = type :Pair(Int, Int)
-  testPair = matches(Pair(1, 2))
+  pair = Pair(1, 2) :: Expression
+  testPair = matches(pair)
 
   assert testPair(p)
 
-  assert not(Pair(1, "x") .matches p)
-  (testPair(p), Pair(1, "x") .matches p)
+  bad = Pair(1, "x") :: Expression
+  assert not(bad .matches p)
+  (testPair(p), bad .matches p)
 end
 
 test "Picture: nested pattern captures"

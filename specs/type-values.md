@@ -483,13 +483,16 @@ over recursive inward designation. Equally ranked distinct peer paths
 are ambiguous. See [ambiguous value designators](ambiguous-values.md).
 
 ```pattern
-todo test "A bare constructor expression without a type raises E_UNTYPED_EXPRESSION"
+test "A bare constructor expression without a type raises E_UNTYPED_EXPRESSION"
   expect
     x = Rect(2, 2)
     x
   fails "E_UNTYPED_EXPRESSION"
 end
 
+# Open vs C01/D02: bare :Widget is live as UpperCamelSymbol. If bare :None
+# must raise E_UNTYPED_EXPRESSION instead of that intrinsic class, C01's bare
+# quoted-symbol cases need a follow-up decision before this can go live.
 todo test "A bare symbol tag without a type raises E_UNTYPED_EXPRESSION"
   expect
     x = :None
@@ -861,7 +864,8 @@ todo test "Disjoint tags still cannot form a union binding pattern in a function
 end
 
 test "Separate arms can extract the same name from different fields"
-  def selected(p)
+  type Pair concrete Left(Int, Int) | Right(Int, Int)
+  def selected(p :: Pair)
     match p
       Left(x, _) -> x
       Right(_, x) -> x

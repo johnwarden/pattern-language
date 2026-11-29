@@ -146,6 +146,13 @@ import type {
   Accessor,
   Binding,
 } from "./values.ts";
+/** Context for constructor / symbol-tag designators (D03 / E_UNTYPED_EXPRESSION). */
+type DesignatorContext = {
+  /** Expected type from ascription or a typed binding/argument. */
+  expected?: TypeValue;
+  /** Parent typed context allows nested raw designators pending outer check. */
+  allowRawDesignators?: boolean;
+};
 let nextId = 1;
 const schemaCache = new Map<
   string,
@@ -1508,15 +1515,36 @@ export class Interpreter {
       throw new LanguageError(n.name + " requires one " + name);
     return xs[0].value;
   }
-  private evaluate(n: Syntax, env: Scope): Field<Value>[] {
+  private evaluate(
+    n: Syntax,
+    env: Scope,
+    ctx?: DesignatorContext,
+  ): Field<Value>[] {
     try {
-      return this.evaluateNode(n, env);
+      const inner: DesignatorContext | undefined =
+        ctx?.expected || ctx?.allowRawDesignators
+          ? { allowRawDesignators: true }
+          : undefined;
+      const fields = this.evaluateNode(n, env, inner);
+      if (!ctx?.expected) return fields;
+      return this.check(ctx.expected, single(fields, "annotation"), env);
     } catch (error) {
       if (error instanceof LanguageError) error.at(n.span);
       throw error;
     }
   }
-  private evaluateNode(n: Syntax, env: Scope): Field<Value>[] {
+  private untypedExpression(n: Syntax): never {
+    throw new LanguageError(
+      "constructor or symbol-tag expression requires a concrete type",
+      n.span,
+      { code: "E_UNTYPED_EXPRESSION" },
+    );
+  }
+  private evaluateNode(
+    n: Syntax,
+    env: Scope,
+    ctx?: DesignatorContext,
+  ): Field<Value>[] {
     this.tick();
     if (n.kind === "template") {
       const fragments = [""],
@@ -1770,6 +1798,10 @@ export class Interpreter {
     if (n.kind === "symbol") {
       if (n.quoted) {
         if (isSelfEvaluating(n.name)) throw this.quotedPrimitive(n);
+        // D02: ordinary quoted symbols have intrinsic symbol-class types.
+        // Whether a bare tag such as :None must instead raise
+        // E_UNTYPED_EXPRESSION (D03 / type-values.md) is still open while C01
+        // keeps bare :Widget → UpperCamelSymbol live.
         return singleton(this.symbolValue(n.name));
       }
       const primitive = primitiveNames.get(n.name);
@@ -1916,7 +1948,12 @@ export class Interpreter {
         }
         case "MatchExpression": {
           const subject = this.capture(n, "subject"),
-            values = this.evaluate(subject, env),
+            // Match arms supply the interpretation for a constructor designator
+            // subject (possibly ambiguously); bare subjects are not unbound
+            // Expression values in the D03 sense.
+            values = this.evaluate(subject, env, {
+              allowRawDesignators: true,
+            }),
             arms = this.capture(n, "arms");
           if (arms.kind !== "block")
             throw new LanguageError("expected match arms");
@@ -2005,15 +2042,14 @@ export class Interpreter {
     }
     const annotation = binary(n, "::");
     if (annotation) {
-      const v = single(this.evaluate(annotation[0], env), "annotation"),
-        typ = this.typeFromSyntax(annotation[1], env);
+      const typ = this.typeFromSyntax(annotation[1], env);
       if (typ.packaged)
         throw new LanguageError(
           "value-expression :: requires a concrete or refinement type; put abstract types in binding patterns",
           annotation[1].span,
           { code: "E_ABSTRACT_ASCRIPTION", phase: "match" },
         );
-      return this.check(typ, v, env);
+      return this.evaluate(annotation[0], env, { expected: typ });
     }
     const subtraction = binary(n, "-");
     if (subtraction) {
@@ -2106,6 +2142,7 @@ export class Interpreter {
           if (!(error instanceof Mismatch)) throw error;
         }
         if (matched) return singleton(this.instantiate(binding, args));
+        if (!ctx?.allowRawDesignators) this.untypedExpression(n);
         return singleton({
           kind: "term",
           head: valSymbol(n.head.name),
@@ -2117,10 +2154,21 @@ export class Interpreter {
         (/^\p{Lu}/u.test(n.head.name) ||
           [...n.head.name].every((c) => punctuation.has(c)))
       ) {
+        // D03 / L23: bare UpperCamel constructor designators need a type.
+        // Punctuation heads remain raw Expression term data for now.
+        const upperCamel = /^\p{Lu}/u.test(n.head.name);
+        if (upperCamel && !ctx?.allowRawDesignators) this.untypedExpression(n);
         const value: Value = {
           kind: "term",
           head: valSymbol(n.head.name),
-          body: this.evaluateFields(n.body, env),
+          body: this.evaluateFields(
+            n.body,
+            env,
+            [],
+            upperCamel || ctx?.allowRawDesignators
+              ? { allowRawDesignators: true }
+              : undefined,
+          ),
         };
         return singleton(value);
       }
@@ -2132,9 +2180,19 @@ export class Interpreter {
           name: (n.head as Extract<Syntax, { kind: "symbol" }>).name,
           candidates: methods,
         }
-      : single(this.evaluate(n.head, env), "function head");
+      : single(
+          this.evaluate(
+            n.head,
+            env,
+            ctx?.allowRawDesignators
+              ? { allowRawDesignators: true }
+              : undefined,
+          ),
+          "function head",
+        );
     const unique = this.uniqueClosure(fn);
     const wherePartial = this.wherePredicatePack(fn);
+    const descriptorArgs = this.descriptorConstructorArgs(fn, n);
     const args = wherePartial
       ? this.evaluateWherePredicate(n.body, env)
       : this.evaluateFields(
@@ -2146,9 +2204,29 @@ export class Interpreter {
                 unique.env,
               )
             : [],
+          descriptorArgs ? { allowRawDesignators: true } : undefined,
         );
     this.recordOperands(n, args);
     return this.invoke(fn, args, env);
+  }
+  /** Type/Struct/Facet/… take pattern trees, not already-typed values. */
+  private descriptorConstructorArgs(
+    fn: Value,
+    n: Extract<Syntax, { kind: "apply" }>,
+  ): boolean {
+    const head = unwrap(fn);
+    const name =
+      n.head.kind === "symbol" && !n.head.quoted
+        ? n.head.name
+        : head.kind === "native"
+          ? head.name
+          : undefined;
+    return (
+      !!name &&
+      ["Type", "Struct", "UnionType", "Facet", "Pattern", "TreeGrammar"].includes(
+        name,
+      )
+    );
   }
   /** The second pack of where(T)(p) designates Predicate from a bare name. */
   private wherePredicatePack(fn: Value): boolean {
@@ -2297,7 +2375,7 @@ export class Interpreter {
     const parts = sequenceGrammarParts(type);
     if (!parts) return;
     const data = elaborateSequenceGrammar(n, parts, (tree) =>
-      single(this.evaluate(tree, env)),
+      single(this.evaluate(tree, env, { allowRawDesignators: true })),
     );
     return data && this.check(type, data, env);
   }
@@ -2305,6 +2383,7 @@ export class Interpreter {
     xs: Field<Syntax>[],
     env: Scope,
     expected: { label: string; type?: TypeValue }[] = [],
+    ctx?: DesignatorContext,
   ): Field<Value>[] {
     const out: Field<Value>[] = [];
     let index = 0,
@@ -2324,15 +2403,35 @@ export class Interpreter {
       const rest = spread(e.value);
       let values: Field<Value>[];
       if (rest) {
-        const v = unwrap(single(this.evaluate(rest, env), "spread"));
+        const v = unwrap(
+          single(
+            this.evaluate(
+              rest,
+              env,
+              ctx?.allowRawDesignators
+                ? { allowRawDesignators: true }
+                : undefined,
+            ),
+            "spread",
+          ),
+        );
         if (v.kind !== "term" && v.kind !== "pack")
           throw new LanguageError("spread requires an argument body");
         values = v.body;
       } else {
         const type = this.expectedTypeForArgument(e, expected, used);
+        // An expected field type licenses raw constructor designators; binding
+        // or call matching still performs designation. Checking here would turn
+        // dispatch misses into E_PATTERN_MISMATCH during argument evaluation.
         values =
           (type && this.evaluateExpectedGrammar(e.value, type, env)) ??
-          this.evaluate(e.value, env);
+          this.evaluate(
+            e.value,
+            env,
+            type || ctx?.allowRawDesignators
+              ? { allowRawDesignators: true }
+              : undefined,
+          );
         if (!positional(e.label)) {
           if (values.length !== 1)
             throw new LanguageError(
@@ -3561,7 +3660,13 @@ export class Interpreter {
         normalizeAlternatives: typeMode
           ? (choices) => this.normalizePatternUnion(choices)
           : undefined,
-        defaultValue: (n) => single(this.evaluate(n, env), "default value"),
+        // Defaults are matched against the parameter pattern after evaluation;
+        // allow raw designators so constructors can fail that match cleanly.
+        defaultValue: (n) =>
+          single(
+            this.evaluate(n, env, { allowRawDesignators: true }),
+            "default value",
+          ),
         defaultIdentity: (n) => this.expressionIdentity(n, env),
         head: (n, depth = 0) => {
           if (n.kind === "symbol") {

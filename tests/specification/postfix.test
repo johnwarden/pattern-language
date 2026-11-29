@@ -45,7 +45,7 @@ test "Postfix type descriptions preserve matching after round trip"
   assert T == t
   assert 1@ .matches T
   assert 1@ .matches t
-  assert not(Postfix(:@, 1) .matches t)
+  assert not((Postfix(:@, 1) :: Expression) .matches t)
 end
 
 test "Postfix values can be type factory arguments"

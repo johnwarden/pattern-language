@@ -12,14 +12,16 @@ end
 test "Declarations cannot rewrite symbolic construction"
   def Plain type Rect(Int, Int)
 
-  expect Rect(2, 3) is Rect(2, 3) :: Expression
-  assert Rect(2, 3) .matches (type Plain)
+  rect = Rect(2, 3) :: Expression
+  expect rect is Rect(2, 3) :: Expression
+  assert rect .matches (type Plain)
 
   def Rectangle type Rect(w :: Int, h :: Int, color: String)
 
-  expect Rectangle(2, 3) is Rectangle(2, 3) :: Expression
+  rectangle = Rectangle(2, 3) :: Expression
+  expect rectangle is Rectangle(2, 3) :: Expression
 
-  assert not(Rect(2, 3) .matches (type Rectangle))
+  assert not(rect .matches (type Rectangle))
 end
 
 test "Destructuring defaults bind captures without adding fields"
@@ -44,7 +46,7 @@ end
 test "Named and anonymous parameter defaults share binding semantics"
   def Plain type R()
   def f(R(color: String = "black")) color
-  raw = R()
+  raw = R() :: Expression
 
   expect f(raw) is "black" :: String
   expect raw is R() :: Expression

@@ -79,7 +79,8 @@ test "Labels must start lowercase in values and patterns"
 end
 
 test "Canonical named fields sort after positional fields"
-  expect R(9, z: 2, a: 1) is R(9, a: 1, z: 2) :: Expression
+  r = R(9, z: 2, a: 1) :: Expression
+  expect r is R(9, a: 1, z: 2) :: Expression
 end
 
 test "Named matching ignores declaration and argument order"
@@ -189,7 +190,7 @@ end
 test "Named function patterns ignore constructor field order"
   def f(R(z: Int, a: Int)) a + z
 
-  expect f(R(a: 1, z: 2)) is 3 :: Int
+  expect f(R(a: 1, z: 2) :: Expression) is 3 :: Int
 end
 
 test "Named matching ignores extra labels when the pattern is open"
@@ -206,13 +207,17 @@ test "Named parameters ignore extra labels"
 end
 
 test "Named order does not change equality or ordering"
-  assert R(z: 2, a: 1) == R(a: 1, z: 2)
-  assert not(R(z: 2, a: 1) < R(a: 1, z: 2))
-  assert R(z: 9, a: 1) < R(a: 2, z: 0)
+  a = R(z: 2, a: 1) :: Expression
+  b = R(a: 1, z: 2) :: Expression
+  c = R(z: 9, a: 1) :: Expression
+  d = R(a: 2, z: 0) :: Expression
+  assert a == b
+  assert not(a < b)
+  assert c < d
 end
 
 test "Named order does not change equality of bound values"
-  Pair(x, y) = Pair(R(z: 2, a: 1), R(a: 1, z: 2))
+  Pair(x, y) = Pair(R(z: 2, a: 1) :: Expression, R(a: 1, z: 2) :: Expression) :: Expression
 
   assert x == y
 end
@@ -310,7 +315,7 @@ end
 test "Nested labeled defaults bind in a function pattern"
   def f(R(size: Int = 3, **)) size
 
-  expect f(R(extra: 9)) is 3 :: Int
+  expect f(R(extra: 9) :: Expression) is 3 :: Int
 end
 
 test "Match defaults bind missing labels"
@@ -322,7 +327,7 @@ test "Match defaults bind missing labels"
 end
 
 test "Binding defaults preserve the scrutinee"
-  r = R(extra: 9)
+  r = R(extra: 9) :: Expression
   R(size: s :: Int = 3, **) = r
 
   expect r is R(extra: 9) :: Expression

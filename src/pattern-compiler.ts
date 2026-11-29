@@ -33,7 +33,7 @@ export interface PatternDomain<T> {
   requireCaptureTypes?: boolean;
   allowDefaults?: boolean;
   normalizeAlternatives?: (choices: Pattern<T>[]) => Pattern<T>;
-  defaultValue?: (node: Syntax) => T;
+  defaultValue?: (node: Syntax, typeAnnotation?: Syntax) => T;
   defaultIdentity?: (node: Syntax) => string;
   validateTypedCapture?: (name: string, annotation: Syntax) => void;
 }
@@ -385,7 +385,12 @@ export class PatternCompiler<T> {
             }
           : pattern,
         fallback: fallback
-          ? () => this.domain.defaultValue!(fallback)
+          ? () =>
+              this.domain.defaultValue!(
+                fallback,
+                annotation?.[1] ??
+                  (isTypeSpecification(e.value) ? e.value : undefined),
+              )
           : undefined,
         defaultIdentity: fallback
           ? (this.domain.defaultIdentity?.(fallback) ?? normal(fallback))
