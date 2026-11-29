@@ -1,5 +1,5 @@
 test "C11 projection is one explicit concrete boundary"
-  todo expect
+  expect
     type Small struct String
     type Wrapped struct Small
     (w :: Wrapped) = "hello" :: Small
@@ -17,7 +17,7 @@ test "C11 projection is one explicit concrete boundary"
     )
   end
 
-  todo expect
+  expect
     type Small struct String
     type Wrapped struct Small
     (w :: Wrapped) = "hello" :: Small
@@ -32,30 +32,30 @@ test "C11 projection is one explicit concrete boundary"
     ) :: String
   end
 
-  todo expect
+  expect
     type Small struct String
     type Wrapped struct Small
     (w :: Wrapped) = "hello" :: Small
     match w
       (text :: String) -> text
     end
-  fails "the immediate base of Wrapped is Small"
+  fails "E_PATTERN_MISMATCH"
 
-  todo expect
+  expect
     type Small struct String
     type Wrapped struct Small
     (w :: Wrapped) = "hello" :: Small
     (direct :: String) = w
     direct
-  fails "ordinary binding does not unwrap Wrapped"
+  fails "E_PATTERN_MISMATCH"
 
-  todo expect
+  expect
     type Small struct String
     type Wrapped struct Small
     (w :: Wrapped) = "hello" :: Small
     def consume(x :: String) x
     consume(w)
-  fails "dispatch does not unwrap Wrapped"
+  fails "E_NO_METHOD"
 end
 
 test "C12 designation is recursive only when unambiguous"

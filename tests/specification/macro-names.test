@@ -13,7 +13,7 @@ test "A function named pattern coexists with the pattern type macro"
   def pattern(x) x
   expect pattern(3) is 3 :: NumericValue
   plain = pattern Box(String)
-  expect toString(Type)(plain) is "UnionType(Struct(Box(String)))" :: String
+  expect toString(Type)(plain) is "Pattern(Box(String))" :: String
 end
 
 test "A function named if coexists with the if macro"

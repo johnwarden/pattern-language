@@ -54,6 +54,7 @@ import {
   descriptionPattern,
   descriptionKey,
   normalizeWhereApplications,
+  structShape,
   term,
 } from "./type-data.ts";
 import {
@@ -230,13 +231,15 @@ const valueMatcher = () =>
       }));
     },
     decompose: (v) => {
-      v = unwrap(v);
+      v = slotValue(v);
+      if (v.kind === "view") v = v.base;
       if (v.kind === "code") v = syntaxData(v.tree);
       if (v.kind === "type") v = typeData(v);
       return v.kind === "term" ? { head: v.head, body: v.body } : undefined;
     },
     postfix: (v) => {
-      v = unwrap(v);
+      v = slotValue(v);
+      if (v.kind === "view") v = v.base;
       return v.kind === "postfix"
         ? { operator: v.operator, operand: v.operand }
         : undefined;
@@ -298,12 +301,14 @@ const literalPattern = (value: Value): Pattern<Value> => {
     kind: "test",
     name: display(v),
     test: (input) => {
-      let x = unwrap(input);
+      let x = slotValue(input);
+      if (x.kind === "view") x = x.base;
       if (x.kind === "code" && (v.kind === "symbol" || v.kind === "literal")) {
         const tree = x.tree;
         if (tree.kind === "symbol") x = valSymbol(tree.name);
         else if (tree.kind === "literal") x = valLiteral(tree.value);
       }
+      if (concreteSpace(x)) return false;
       return equal(v, x);
     },
     identity: ["literal", v],
@@ -1194,13 +1199,7 @@ export class Interpreter {
     const typeConstructor = (head: "Type" | "Struct") =>
       this.native(head, [1], ([pattern]) => {
         const type = this.materializeType(pattern);
-        if (type) {
-          const description = typeDescription(type);
-          // Primitive formats describe as reserved symbols; Struct(Int) wraps
-          // that symbol even when Int is the ordinary Int64 binding.
-          if (description.kind !== "symbol") return type;
-          return this.structuralType(term("Struct", description));
-        }
+        if (type) return this.structTypeFromType(type);
         return this.structuralType(term("Struct", unwrap(pattern)));
       });
     scope.functions.set("Type", [typeConstructor("Type")]);
@@ -1874,6 +1873,14 @@ export class Interpreter {
           );
         case "TypeExpression":
           return singleton(this.anonymousType(this.capture(n, "pattern"), env));
+        case "StructTypeExpression":
+          return singleton(
+            this.constructType(this.capture(n, "pattern"), env, false),
+          );
+        case "PatternTypeExpression":
+          return singleton(
+            this.constructType(this.capture(n, "pattern"), env, true),
+          );
         case "UnionTypeExpression": {
           const alternatives = (pattern: Syntax): TypeValue[] => {
             const parts = binary(pattern, "|");
@@ -2545,7 +2552,10 @@ export class Interpreter {
       for (let s: Scope | undefined = env; s; s = s.parent)
         for (const name of s.bindings.keys()) references.add(name);
       let declaredCaptures = new Set<string>();
-      if (body.kind === "form" && body.name === "TypeExpression") {
+      if (
+        body.kind === "form" &&
+        ["TypeExpression", "StructTypeExpression"].includes(body.name)
+      ) {
         const pattern = body.captures.get("pattern")?.fields[0]?.value;
         if (pattern)
           declaredCaptures = validatePatternCaptures(
@@ -3695,7 +3705,12 @@ export class Interpreter {
           if (n.kind === "literal") return literalPattern(valLiteral(n.value));
           if (
             n.kind === "sequence" ||
-            (n.kind === "form" && n.name === "TypeExpression")
+            (n.kind === "form" &&
+              [
+                "TypeExpression",
+                "StructTypeExpression",
+                "PatternTypeExpression",
+              ].includes(n.name))
           )
             return reference(n);
           throw new LanguageError("invalid pattern: " + normal(n), n.span);
@@ -3863,6 +3878,70 @@ export class Interpreter {
     )
       return compiled.referent;
     return this.patternType(compiled, env, "type " + normal(pattern), key);
+  }
+  private constructType(
+    pattern: Syntax,
+    env: Scope,
+    facet: boolean,
+  ): TypeValue {
+    const captured = this.snapshot(env);
+    const compiled = this.compilePattern(pattern, captured, true);
+    if (this.inlineTypeDepth && patternCaptures(compiled).size)
+      throw new LanguageError(
+        "an inline nested type cannot declare captures; define a named type separately",
+        pattern.span,
+        { code: "E_NESTED_TYPE_DECLARATION", phase: "declaration" },
+      );
+    if (!this.buildingTypes && explicitPatternCaptures(compiled).size)
+      throw new LanguageError(
+        "ordinary type construction cannot declare captures/accessors",
+        pattern.span,
+        { code: "E_PLAIN_TYPE_CAPTURE", phase: "declaration" },
+      );
+    if (compiled.kind === "ref" && compiled.referent?.kind === "type") {
+      // Preserve the existing single-member abstract contract. Shape facets
+      // below do not introduce a concrete interpretation of their own.
+      if (facet) return this.unionType([compiled.referent]);
+      return this.structTypeFromType(compiled.referent);
+    }
+    if (
+      facet &&
+      compiled.kind === "union" &&
+      compiled.choices.every(
+        (choice) => choice.kind === "ref" && choice.referent?.kind === "type",
+      )
+    )
+      return this.unionType(
+        compiled.choices.map(
+          (choice) =>
+            (choice as Extract<Pattern<Value>, { kind: "ref" }>).referent!,
+        ),
+      );
+    return this.patternType(
+      compiled,
+      env,
+      (facet ? "pattern " : "struct ") + normal(pattern),
+      undefined,
+      facet,
+    );
+  }
+  private structTypeFromType(type: TypeValue): TypeValue {
+    if (type.baseType || type.facet || type.unionMembers) {
+      const pattern = structShape(type.pattern());
+      return {
+        kind: "type",
+        name: "struct " + type.name,
+        key: "wrapped:" + nextId++,
+        pattern: () => pattern,
+      };
+    }
+    return {
+      kind: "type",
+      name: "struct " + type.name,
+      key: "wrapped:" + nextId++,
+      wrappedType: type,
+      pattern: () => this.typePattern(type),
+    };
   }
   private patternType(
     compiled: Pattern<Value>,
@@ -4047,12 +4126,51 @@ export class Interpreter {
     pattern: () => Pattern<Value>,
     facet = false,
     wrappedPrimitive = false,
+    wrappedType?: TypeValue,
   ): TypeValue {
+    // A Pattern refinement with an explicit base has the same view metadata
+    // as a runtime refinement. Structural facets do not infer a member here.
+    let inspectingRefinement = false;
+    let unionRefinementBase: { pattern: Pattern<Value>; type: TypeValue } | undefined;
+    const refinementBase = (): TypeValue | undefined => {
+      if (!facet || inspectingRefinement) return;
+      inspectingRefinement = true;
+      try {
+        let p = pattern();
+        if (!p) return; // A recursive binder may still be under construction.
+        if (p.kind === "ref" && p.referent?.kind === "type")
+          return p.referent.baseType;
+        let refined = false;
+        while (
+          p.kind === "map" && Array.isArray(p.identity) &&
+          p.identity[0] === "predicate"
+        ) {
+          refined = true;
+          p = p.pattern;
+        }
+        if (refined && p.kind === "ref" && p.referent?.kind === "type")
+          return p.referent.baseType ?? p.referent;
+        if (refined && p.kind === "union" && p.preserveSpace) {
+          if (unionRefinementBase?.pattern !== p) {
+            const union = p;
+            unionRefinementBase = {
+              pattern: union,
+              type: this.descriptionType(() => union),
+            };
+          }
+          return unionRefinementBase.type;
+        }
+      } finally {
+        inspectingRefinement = false;
+      }
+    };
     const findUnion = (
       p: Pattern<Value>,
       active = new Set<unknown>(),
     ): Extract<Pattern<Value>, { kind: "union" }> | undefined => {
       if (p.kind === "union") return p.preserveSpace ? p : undefined;
+      // A refinement's base union does not change the outer descriptor kind.
+      if (p.kind === "map" && p.identity !== undefined) return;
       if (p.kind === "map" || p.kind === "capture")
         return findUnion(p.pattern, active);
       if (p.kind !== "ref" || active.has(p.key)) return;
@@ -4063,7 +4181,9 @@ export class Interpreter {
       const union = findUnion(pattern());
       if (!union) return;
       return (members ??= union.choices.map((choice) =>
-        this.descriptionType(() => choice),
+        choice.kind === "ref" && choice.referent?.kind === "type"
+          ? choice.referent
+          : this.descriptionType(() => choice),
       ));
     };
     return {
@@ -4071,16 +4191,28 @@ export class Interpreter {
       key: "description:" + nextId++,
       name: "structural type",
       pattern,
-      facet,
+      get baseType() {
+        return refinementBase();
+      },
+      get numeric() {
+        return refinementBase()?.numeric;
+      },
+      get facet() {
+        const base = refinementBase();
+        return base ? base.facet : facet;
+      },
       wrappedPrimitive,
+      wrappedType,
       get unionMembers() {
         return rootMembers();
       },
       get packaged() {
-        return facet || (rootMembers()?.length ?? 0) > 1;
+        const base = refinementBase();
+        return base ? base.packaged : facet || (rootMembers()?.length ?? 0) > 1;
       },
       get transparent() {
-        return facet || !!rootMembers();
+        const base = refinementBase();
+        return base ? base.transparent : facet || !!rootMembers();
       },
     };
   }
@@ -4097,8 +4229,8 @@ export class Interpreter {
       reference: (type) => this.typePattern(type),
       union: (members) => this.unionType(members),
       treeGrammar: (value) => this.treeGrammar(this.structuralType(value)),
-      define: (pattern, facet, wrappedPrimitive) =>
-        this.descriptionType(pattern, facet, wrappedPrimitive),
+      define: (pattern, facet, wrappedPrimitive, wrappedType) =>
+        this.descriptionType(pattern, facet, wrappedPrimitive, wrappedType),
       literal: literalPattern,
     });
     if (
@@ -4165,7 +4297,8 @@ export class Interpreter {
       normalized.kind === "term" &&
       normalized.head.kind === "symbol" &&
       ["Facet", "Pattern"].includes(normalized.head.name) &&
-      !type.facet
+      !type.facet &&
+      !type.baseType
     )
       return this.structuralType(normalized);
     const key = "structural:" + descriptionKey(normalized);
@@ -4530,6 +4663,9 @@ export class Interpreter {
       get wrappedPrimitive() {
         return type.wrappedPrimitive;
       },
+      get wrappedType() {
+        return !!type.wrappedType;
+      },
       dispatchBase: erased
         ? () => this.typePattern(erased, requireConcrete)
         : undefined,
@@ -4565,7 +4701,10 @@ export class Interpreter {
               typeIdentity(candidateSpace) === typeIdentity(type);
             const stored = slotValue(candidate);
             original = same && stored.kind === "view" ? stored.base : candidate;
-            selected = this.concreteUnionSelection(type, original);
+            const member = this.wrappedMemberType(type);
+            selected = member
+              ? this.typePattern(member, requireConcrete)
+              : this.concreteUnionSelection(type, original);
             if (
               this.parsingDataDepth &&
               type.packaged &&
@@ -4689,9 +4828,11 @@ export class Interpreter {
                 label: e.label,
                 value: {
                   kind: "view",
-                  base: this.concreteUnionMember(type, e.value)
-                    ? slotValue(e.value)
-                    : this.numericPayload(type, e.value),
+                  base:
+                    this.wrappedMemberType(type) ||
+                    this.concreteUnionMember(type, e.value)
+                      ? slotValue(e.value)
+                      : this.numericPayload(type, e.value),
                   views,
                   space: type.baseType ?? type,
                 },
@@ -4863,15 +5004,44 @@ export class Interpreter {
   private findImmediateUnion(
     pattern: Pattern<Value>,
     active = new Set<unknown>(),
+    constraints?: Extract<Pattern<Value>, { kind: "map" }>[],
   ): Extract<Pattern<Value>, { kind: "union" }> | undefined {
     if (pattern.kind === "union") return pattern;
-    if (pattern.kind === "map" || pattern.kind === "capture")
-      return this.findImmediateUnion(pattern.pattern, active);
+    if (pattern.kind === "map" || pattern.kind === "capture") {
+      if (pattern.kind === "map" && pattern.identity !== undefined)
+        constraints?.push(pattern);
+      return this.findImmediateUnion(pattern.pattern, active, constraints);
+    }
     if (pattern.kind !== "ref" || active.has(pattern.key)) return;
     return this.findImmediateUnion(
       pattern.resolve(),
       new Set(active).add(pattern.key),
+      constraints,
     );
+  }
+  /** Root aliases do not add boundaries; an explicit struct stores its member. */
+  private wrappedMemberType(
+    type: TypeValue,
+    seen = new Set<unknown>(),
+  ): TypeValue | undefined {
+    if (seen.has(type.key)) return;
+    seen.add(type.key);
+    if (type.wrappedType) return type.wrappedType;
+    const alias = this.aliasTargets.get(type);
+    if (alias) return this.wrappedMemberType(alias, seen);
+    const pattern = type.pattern();
+    if (
+      pattern.kind === "ref" &&
+      pattern.referent?.kind === "type" &&
+      typeIdentity(pattern.referent) === typeIdentity(type)
+    )
+      return this.wrappedMemberType(pattern.referent, seen);
+    if (
+      type.wrappedPrimitive &&
+      pattern.kind === "ref" &&
+      pattern.referent?.kind === "type"
+    )
+      return pattern.referent;
   }
   private choiceIdentity(choice: Pattern<Value>): string | undefined {
     const seen = new Set<unknown>();
@@ -4884,10 +5054,13 @@ export class Interpreter {
     }
     if (pattern.kind === "map") return this.choiceIdentity(pattern.pattern);
   }
-  private immediateUnionChoices(type: TypeValue): Pattern<Value>[] | undefined {
+  private immediateUnionChoices(
+    type: TypeValue,
+    constraints?: Extract<Pattern<Value>, { kind: "map" }>[],
+  ): Pattern<Value>[] | undefined {
     if (type.unionMembers && type.unionMembers.length >= 2)
       return type.unionMembers.map((member) => this.typePattern(member));
-    const union = this.findImmediateUnion(type.pattern());
+    const union = this.findImmediateUnion(type.pattern(), new Set(), constraints);
     if (!union || union.choices.length < 2) return;
     return union.choices;
   }
@@ -4897,8 +5070,14 @@ export class Interpreter {
     value: Value,
   ): Pattern<Value> | undefined {
     if (type.packaged || type.baseType) return;
-    const choices = this.immediateUnionChoices(type);
+    const constraints: Extract<Pattern<Value>, { kind: "map" }>[] = [];
+    const choices = this.immediateUnionChoices(type, constraints);
     if (!choices) return;
+    // Narrow the alternatives while retaining their enclosing predicates.
+    const constrained = (selected: Pattern<Value> | undefined) => selected &&
+      constraints.reduceRight(
+        (pattern, constraint) => ({ ...constraint, pattern }), selected,
+      );
     const space = concreteSpace(value);
     const exact = space
       ? choices.filter((choice) => {
@@ -4907,7 +5086,7 @@ export class Interpreter {
         })
       : [];
     if (exact.length)
-      return exact.length === 1 ? exact[0] : { kind: "union", choices: exact };
+      return constrained(exact.length === 1 ? exact[0] : { kind: "union", choices: exact });
     // A bound concrete value cannot be reinterpreted as raw constructor data.
     if (
       space &&
@@ -4915,7 +5094,7 @@ export class Interpreter {
       space.numeric !== "rational"
     ) {
       const inward = choices.filter((choice) => this.choiceIdentity(choice));
-      return inward.length ? { kind: "union", choices: inward } : undefined;
+      return constrained(inward.length ? { kind: "union", choices: inward } : undefined);
     }
     const direct = choices.filter((choice) => {
       if (
@@ -4931,9 +5110,9 @@ export class Interpreter {
         return false;
       return true;
     });
-    return direct.length && direct.length < choices.length
+    return constrained(direct.length && direct.length < choices.length
       ? { kind: "union", choices, preferred: direct }
-      : undefined;
+      : undefined);
   }
   private concreteUnionMember(type: TypeValue, value: Value): boolean {
     if (type.packaged || type.baseType) return false;
@@ -4951,6 +5130,8 @@ export class Interpreter {
     value: Value,
     target: TypeValue,
   ): boolean {
+    const member = this.wrappedMemberType(prior);
+    if (member) return typeIdentity(member) === typeIdentity(target);
     const choices = this.immediateUnionChoices(prior);
     if (!choices) return false;
     const payload = value.kind === "view" ? value.base : unwrap(value);
@@ -5281,6 +5462,15 @@ export class Interpreter {
     }
     if (n.kind === "form" && n.name === "TypeExpression")
       return this.anonymousType(this.capture(n, "pattern"), env);
+    if (
+      n.kind === "form" &&
+      ["StructTypeExpression", "PatternTypeExpression"].includes(n.name)
+    )
+      return this.constructType(
+        this.capture(n, "pattern"),
+        env,
+        n.name === "PatternTypeExpression",
+      );
     if (n.kind === "symbol" && !n.quoted) {
       const value = single(this.evaluate(n, env), "type expression");
       const type = this.materializeType(value);

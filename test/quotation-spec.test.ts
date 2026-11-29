@@ -227,6 +227,13 @@ test("outer reader interpolation preserves the fragment/value boundary", () => {
     ),
     "True",
   );
+  // Executing Code is a host API; source cases cover descriptor identity.
+  assert.equal(
+    execute(
+      'def Rect type Rect(Int,Int)\ntype Wrapped struct Rect\nx = (Rect(2,3) :: Rect) :: Wrapped\ndef html(fragments,values)\n  [value] = values\n  value === x\nend\nCode$` html$"$x"',
+    ),
+    "True",
+  );
   assert.equal(
     execute('def html(fragments,values) values\nx = :(1(2))\nCode$` html$"$x"'),
     "[1(2)]",

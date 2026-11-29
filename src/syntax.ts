@@ -206,11 +206,16 @@ export function isTypeSpecification(n: Syntax): boolean {
   return (
     (n.kind === "symbol" && !n.quoted && /^\p{Lu}/u.test(n.name)) ||
     (n.kind === "postfix" && isTypeSpecification(n.operand)) ||
-    (n.kind === "form" && n.name === "TypeExpression") ||
+    (n.kind === "form" &&
+      [
+        "TypeExpression",
+        "StructTypeExpression",
+        "PatternTypeExpression",
+      ].includes(n.name)) ||
     (n.kind === "sequence" &&
       n.items[0]?.kind === "symbol" &&
       !n.items[0].quoted &&
-      n.items[0].name === "type")
+      ["type", "struct", "pattern"].includes(n.items[0].name))
   );
 }
 export function fields(items: Field<Syntax>[]): Field<Syntax>[] {

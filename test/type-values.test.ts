@@ -127,14 +127,27 @@ test("primitive atoms are ordinary self-evaluating type values", () => {
   assert.throws(() => run("5 :: Bool"), /expected Bool/);
 });
 
-test("explicit Type wrappers and primitive atoms have different value trees", () => {
+test("explicit Struct wrappers each retain a distinct value boundary", () => {
   assert.equal(
     run("(Struct(Int) == Int,Struct(Struct(Int)) == Struct(Int))"),
-    "(False, True)",
+    "(False, False)",
   );
   assert.equal(
     run("(Struct(Float) == (type Float),Float == Struct(Float))"),
     "(False, False)",
+  );
+});
+
+test("a nonportable refinement wrapper retains its internal concrete boundary", () => {
+  assert.equal(
+    run(
+      "type Rectangle concrete Rect(width :: Int, height :: Int)\n" +
+        "def Square\n  (type Rectangle) .where (r -> r.width == r.height)\nend\n" +
+        "type Carveout struct Square\ntype Wrapped struct Carveout\n" +
+        "r = Rect(2, 2) :: Carveout\n(w :: Wrapped) = r\n" +
+        "match w\n  (inner :: Carveout) -> match inner\n    Rect(width, _) -> width\n  end\nend",
+    ),
+    "2",
   );
 });
 
@@ -165,7 +178,7 @@ test("referenced types remain nested values in unions and constructor fields", (
   assert.equal(
     run(
       source +
-        "UnionType(a,b) = shape\n(Struct(a) == (type Circle),Struct(b) == (type Square))",
+        "UnionType(a,b) = shape\n(a == (type Circle),b == (type Square))",
     ),
     "(True, True)",
   );

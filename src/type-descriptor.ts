@@ -54,7 +54,8 @@ export function typeIdentity(type: TypeValue): string {
         if (at >= 0) return ["recursive", active.length - 1 - at];
         active.push(p.key);
         try {
-          return encode(p.resolve());
+          const pattern = encode(p.resolve());
+          return p.wrappedType ? ["struct", pattern] : pattern;
         } finally {
           active.pop();
         }
@@ -100,7 +101,12 @@ export function typeIdentity(type: TypeValue): string {
     }
   }
   active.push(type.key);
-  const result = JSON.stringify(encode(type.pattern()));
+  const pattern = encode(type.pattern());
+  const result = JSON.stringify(
+    type.wrappedType
+      ? ["struct", pattern]
+      : type.baseType ? ["pattern", pattern] : pattern,
+  );
   if (!constructing) identities.set(type, result);
   return result;
 }

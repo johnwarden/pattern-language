@@ -279,8 +279,8 @@ test "Type normalization and wrappers"
   expect Struct(Int) is Struct(Int64) :: Type
   expect observedRect is Struct(Rect(Float64, Float64)) :: Type
   expect observedTypeRect is Struct(Rect(Float64, Float64)) :: Type
-  expect Struct(Rect) is Struct(Rect(Float64, Float64)) :: Type
-  expect Struct(Struct(Rect)) is Struct(Rect(Float64, Float64)) :: Type
+  expect Struct(Rect) is Struct(Struct(Rect(Float64, Float64))) :: Type
+  expect Struct(Struct(Rect)) is Struct(Struct(Struct(Rect(Float64, Float64)))) :: Type
   (observedInt, observedTypeInt, observedTypeTypeInt, Struct(Int), observedRect, observedTypeRect, Struct(Rect), Struct(Struct(Rect)))
 end
 

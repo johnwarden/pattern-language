@@ -301,14 +301,26 @@ export function literalSyntax(value: Value): Syntax {
     );
   if (!space) return expression;
   const description = typeData(space);
-  const type =
-    description.kind === "symbol" && primitiveNames.has(description.name)
-      ? { kind: "symbol" as const, name: description.name, quoted: false }
-      : {
-          kind: "apply" as const,
-          head: { kind: "symbol" as const, name: "Type", quoted: false },
-          body: pack(quoted(dataSyntax(description))),
-        };
+  let type: Syntax;
+  if (description.kind === "symbol" && primitiveNames.has(description.name))
+    type = { kind: "symbol", name: description.name, quoted: false };
+  else if (description.kind === "term" && description.head.kind === "symbol")
+    // The descriptor includes its constructor. Rebuild it from inert fields;
+    // applying Type to the complete descriptor would add another boundary.
+    type = {
+      kind: "apply",
+      head: dataSyntax(description.head),
+      body: description.body.map((field) => ({
+        ...field,
+        value: quoted(dataSyntax(field.value)),
+      })),
+    };
+  else
+    throw new LanguageError(
+      "this type needs a portable descriptor before insertion",
+      undefined,
+      { code: "E_UNQUOTE_VALUE" },
+    );
   return {
     kind: "apply",
     head: {

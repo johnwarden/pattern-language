@@ -95,6 +95,35 @@ const read = (body: string) =>
 
 // From test/type-values.test.ts
 
+test("refinement views and member text cross a fresh interpreter as strings", () => {
+  for (const { setup, expected } of [
+    {
+      setup: "view = NumericValue .where isNonZero\nvalue = 2 :: view\nvalue",
+      expected: "2 :: NumericValue",
+    },
+    {
+      setup: "type Rectangle struct Rect(width :: Int, height :: Int)\n" +
+        "view = Rectangle .where isSquare\nvalue = Rect(2, 2) :: view\nvalue",
+      expected: "Rect(2, 2) :: (struct Rect(Int, Int))",
+    },
+  ]) {
+    const producer = new Interpreter();
+    producer.run(setup);
+    const typeText = stringResult(producer, "toString(Type)(view)");
+    const memberText = stringResult(producer, "toString(view)(value)");
+    const consumer = new Interpreter();
+    consumer.env.bindings.set("typeText", valLiteral(typeText));
+    consumer.env.bindings.set("memberText", valLiteral(memberText));
+    assert.equal(
+      run("view = parse(Type)(typeText)\nvalue = parse(view)(memberText)\n" +
+        "(value === (" + expected + "), " +
+        "toString(Type)(view) === typeText, toString(view)(value) === memberText)",
+      consumer),
+      "(True, True, True)",
+    );
+  }
+});
+
 test("recursive and parameterized types travel to a fresh interpreter as finite data", () => {
   const i = new Interpreter();
   const text = stringResult(
@@ -916,7 +945,7 @@ test("invalid type-shaped data is not compiled or silently normalized by matchin
 test("explicit Struct(Int) preserves its distinct ordinary value tree", () => {
   assert.equal(
     run("(Struct(Int),Struct(Int) == Int,Struct(Struct(Int)) == Struct(Int))"),
-    "(Struct(Int64), False, True)",
+    "(Struct(Int64), False, False)",
   );
   assert.equal(
     run("t = Struct(Int)\nparse(Type)(toString(Type)(t)) == t"),
