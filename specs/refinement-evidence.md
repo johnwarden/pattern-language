@@ -68,8 +68,7 @@ test "A base-typed constant can be checked against a refinement"
   expect keep(two) is 2 :: Float
   expect keep(twice(1 :: Float)) is 2 :: Float
   expect (6 :: Float) / two is 3 :: Float
-  # Mixed Float / bare NumericValue fit waits on fixed-precision promotion (#121).
-  todo expect (6 :: Float) / 2 is 3 :: Float
+  expect (6 :: Float) / 2 is 3 :: Float
 
   (zero :: Float) = twice(0 :: Float)
   expect

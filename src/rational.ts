@@ -674,6 +674,11 @@ export function mulRationals(a: Rational, b: Rational): Rational {
 
 /** Fixed-width integer formats in the initial prelude. */
 export type FixedIntegerKind = "int32" | "int64" | "uint64";
+/** Fixed numeric formats that participate in mixed arithmetic. */
+export type FixedNumericKind =
+  | FixedIntegerKind
+  | "float32"
+  | "float64";
 export const INT32_MIN = -(2n ** 31n);
 export const INT32_MAX = 2n ** 31n - 1n;
 export const INT64_MIN = -(2n ** 63n);
@@ -692,6 +697,121 @@ export function fitsFixedInteger(
       return value.n >= INT64_MIN && value.n <= INT64_MAX;
     case "uint64":
       return value.n >= 0n && value.n <= UINT64_MAX;
+  }
+}
+
+/** Fit predicate case name required by a fixed format on a NumericValue operand. */
+export function fitPredicateFor(
+  kind: FixedNumericKind,
+):
+  | "fitsInt32"
+  | "fitsInt64"
+  | "fitsUInt64"
+  | "fitsFloat32"
+  | "fitsFloat64" {
+  switch (kind) {
+    case "int32":
+      return "fitsInt32";
+    case "int64":
+      return "fitsInt64";
+    case "uint64":
+      return "fitsUInt64";
+    case "float32":
+      return "fitsFloat32";
+    case "float64":
+      return "fitsFloat64";
+  }
+}
+
+export function isFixedNumericKind(
+  kind: string | undefined,
+): kind is FixedNumericKind {
+  return (
+    kind === "int32" ||
+    kind === "int64" ||
+    kind === "uint64" ||
+    kind === "float32" ||
+    kind === "float64"
+  );
+}
+
+export function fitsFixedNumeric(
+  value: ExactNumeric,
+  kind: FixedNumericKind,
+): boolean {
+  if (!isRational(value)) return false;
+  switch (kind) {
+    case "int32":
+    case "int64":
+    case "uint64":
+      return fitsFixedInteger(value, kind);
+    case "float32":
+      return isExactFloat32(value);
+    case "float64":
+      return isExactFloat64(value);
+  }
+}
+
+/**
+ * Result format for `+`, `-`, and `*` from two operand kinds.
+ * `undefined` means no applicable mixed signature (needs an explicit conversion).
+ * A sole fixed kind with `rational` / missing uses that fixed kind.
+ */
+export function promoteArithmeticKinds(
+  left: FixedNumericKind | "rational" | undefined,
+  right: FixedNumericKind | "rational" | undefined,
+): FixedNumericKind | "rational" | undefined {
+  const a = left ?? "rational";
+  const b = right ?? "rational";
+  if (a === "rational" && b === "rational") return "rational";
+  if (a === "rational") return isFixedNumericKind(b) ? b : undefined;
+  if (b === "rational") return isFixedNumericKind(a) ? a : undefined;
+  if (a === b) return a;
+  const intRank = (k: FixedNumericKind): number | undefined =>
+    k === "int32" ? 32 : k === "int64" ? 64 : undefined;
+  const floatRank = (k: FixedNumericKind): number | undefined =>
+    k === "float32" ? 32 : k === "float64" ? 64 : undefined;
+  const leftInt = intRank(a);
+  const rightInt = intRank(b);
+  if (leftInt !== undefined && rightInt !== undefined)
+    return leftInt >= rightInt ? a : b;
+  // No initial integer format contains both Int64 and UInt64 ranges.
+  if (
+    (a === "uint64" && (b === "int32" || b === "int64")) ||
+    (b === "uint64" && (a === "int32" || a === "int64"))
+  )
+    return undefined;
+  const leftFloat = floatRank(a);
+  const rightFloat = floatRank(b);
+  if (leftFloat !== undefined && rightFloat !== undefined)
+    return leftFloat >= rightFloat ? a : b;
+  // Fixed integer with fixed binary float → Float64.
+  if (
+    (leftInt !== undefined || a === "uint64") &&
+    rightFloat !== undefined
+  )
+    return "float64";
+  if (
+    (rightInt !== undefined || b === "uint64") &&
+    leftFloat !== undefined
+  )
+    return "float64";
+  return undefined;
+}
+
+/** Type name for a fixed numeric kind (Int alias remains Int64). */
+export function fixedNumericTypeName(kind: FixedNumericKind): string {
+  switch (kind) {
+    case "int32":
+      return "Int32";
+    case "int64":
+      return "Int64";
+    case "uint64":
+      return "UInt64";
+    case "float32":
+      return "Float32";
+    case "float64":
+      return "Float64";
   }
 }
 

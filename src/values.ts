@@ -109,6 +109,8 @@ export interface Native {
   id: number;
   name: string;
   arities: number[];
+  /** Values already supplied to earlier packs of a curried native. */
+  applied?: Value[];
   test: (args: Field<Value>[]) => boolean;
   invoke: (args: Field<Value>[], scope?: Scope) => Field<Value>[];
 }

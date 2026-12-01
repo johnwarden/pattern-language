@@ -251,7 +251,7 @@ erased. Calls designate their arguments against the union of those domains
 under [the refinement evidence rules](refinement-evidence.md#union-bindings-and-overloaded-calls).
 
 ```pattern
-todo test "A saved addition partial accepts direct and mixed second operands"
+test "A saved addition partial accepts direct and mixed second operands"
   type Fits64 pattern NumericValue .where fitsInt64
   n = 41 :: Int
   (one :: Fits64) = 1
@@ -272,7 +272,7 @@ todo test "A saved addition partial accepts direct and mixed second operands"
   expect addToN(0.5) fails "E_NOT_EXACTLY_REPRESENTABLE"
 end
 
-todo test "A computed NumericValue constant can establish mixed integer fit"
+test "A computed NumericValue constant can establish mixed integer fit"
   n = 41 :: Int64
   raw = 0 + 1
   expect n + raw is 42 :: Int64
@@ -282,7 +282,7 @@ todo test "A computed NumericValue constant can establish mixed integer fit"
   expect saved(n) is 42 :: Int64
 end
 
-todo test "A runtime NumericValue needs fit evidence for a mixed integer call"
+test "A runtime NumericValue needs fit evidence for a mixed integer call"
   type Fits64 pattern NumericValue .where fitsInt64
   n = 41 :: Int64
   def checked(raw :: NumericValue)
@@ -311,7 +311,281 @@ todo test "A runtime NumericValue needs fit evidence for a mixed integer call"
   fails "E_NO_METHOD"
 end
 
-todo test "Mixed integer literal fit requires both integrality and range"
+test "Fit obligations compose through aliases, saved partials and computed operands"
+  type Fits64 pattern NumericValue .where fitsInt64
+  n = 41 :: Int64
+  add = +
+  saved = add(n)
+  def checkedAlias(raw :: NumericValue)
+    if raw .matches Fits64
+      add(n)(raw)
+    else
+      0 :: Int64
+    end
+  end
+  def checkedSaved(raw :: NumericValue)
+    if raw .matches Fits64
+      saved(raw)
+    else
+      0 :: Int64
+    end
+  end
+  def checkedComputed(raw :: NumericValue)
+    temp = raw + 0
+    if temp .matches Fits64
+      n + temp
+    else
+      0 :: Int64
+    end
+  end
+  expect checkedAlias(1) is 42 :: Int64
+  expect checkedSaved(1) is 42 :: Int64
+  expect checkedComputed(1) is 42 :: Int64
+  expect
+    def uncheckedAlias(raw :: NumericValue) add(n)(raw)
+    "defined"
+  fails "E_NO_METHOD"
+  expect
+    def uncheckedSaved(raw :: NumericValue) saved(raw)
+    "defined"
+  fails "E_NO_METHOD"
+  expect
+    def uncheckedComputed(raw :: NumericValue) n + (raw + 0)
+    "defined"
+  fails "E_NO_METHOD"
+  expect
+    def uncheckedScaled(raw :: NumericValue) n + (raw * 2)
+    "defined"
+  fails "E_NO_METHOD"
+  expect
+    def uncheckedNegated(raw :: NumericValue) n + (-raw)
+    "defined"
+  fails "E_NO_METHOD"
+  expect
+    def uncheckedReverseComputed(raw :: NumericValue)
+      temp = raw + 0
+      temp + n
+    end
+    "defined"
+  fails "E_NO_METHOD"
+end
+
+test "Fit obligations recover computed fixed operands and converter results"
+  type Fits64 pattern NumericValue .where fitsInt64
+  type FitsF64 pattern NumericValue .where fitsFloat64
+  n = 41 :: Int64
+  def checkedSum(raw :: NumericValue)
+    if raw .matches Fits64
+      raw + (n + n)
+    else
+      0 :: Int64
+    end
+  end
+  def checkedSumReverse(raw :: NumericValue)
+    if raw .matches Fits64
+      temp = n + n
+      temp + raw
+    else
+      0 :: Int64
+    end
+  end
+  def checkedConverter(raw :: NumericValue)
+    if raw .matches FitsF64
+      float64(0.5) + raw
+    else
+      0 :: Float64
+    end
+  end
+  def checkedConverterReverse(raw :: NumericValue)
+    if raw .matches FitsF64
+      raw + float64(0.5)
+    else
+      0 :: Float64
+    end
+  end
+  expect checkedSum(1) is 83 :: Int64
+  expect checkedSumReverse(1) is 83 :: Int64
+  expect checkedConverter(0.5) is 1 :: Float64
+  expect checkedConverterReverse(0.5) is 1 :: Float64
+  expect
+    def uncheckedSum(raw :: NumericValue) raw + (n + n)
+    "defined"
+  fails "E_NO_METHOD"
+  expect
+    def uncheckedSumReverse(raw :: NumericValue)
+      temp = n + n
+      temp + raw
+    end
+    "defined"
+  fails "E_NO_METHOD"
+  expect
+    def uncheckedConverter(raw :: NumericValue) float64(0.5) + raw
+    "defined"
+  fails "E_NO_METHOD"
+  expect
+    def uncheckedConverterReverse(raw :: NumericValue) raw + float64(0.5)
+    "defined"
+  fails "E_NO_METHOD"
+end
+
+test "A saved partial keeps the captured binding's fit evidence"
+  type Fits64 pattern NumericValue .where fitsInt64
+  n = 41 :: Int64
+  add = +
+  def checkedBeforeSave(raw :: NumericValue)
+    if raw .matches Fits64
+      saved = add(raw)
+      saved(n)
+    else
+      0 :: Int64
+    end
+  end
+  def checkedAfterSave(raw :: NumericValue)
+    saved = add(raw)
+    if raw .matches Fits64
+      saved(n)
+    else
+      0 :: Int64
+    end
+  end
+  expect checkedBeforeSave(1) is 42 :: Int64
+  expect checkedAfterSave(1) is 42 :: Int64
+  expect
+    def uncheckedShadow(raw :: NumericValue)
+      saved = add(raw)
+      if True
+        (raw :: Fits64) = 1
+        saved(n)
+      else
+        0 :: Int64
+      end
+    end
+    "defined"
+  fails "E_NO_METHOD"
+end
+
+test "Applied-operand capture matrix: constant/runtime × direct/relay × shadow"
+  type Fits64 pattern NumericValue .where fitsInt64
+  n = 41 :: Int64
+  one = 1
+  add = +
+  def constDirect()
+    saved = add(one)
+    saved(n)
+  end
+  expect constDirect() is 42 :: Int64
+  def constRelay()
+    saved = add(one)
+    relay = saved
+    relay(n)
+  end
+  expect constRelay() is 42 :: Int64
+  def runtimeDirect(raw :: NumericValue)
+    if raw .matches Fits64
+      saved = add(raw)
+      saved(n)
+    else
+      0 :: Int64
+    end
+  end
+  expect runtimeDirect(1) is 42 :: Int64
+  def runtimeRelay(raw :: NumericValue)
+    if raw .matches Fits64
+      saved = add(raw)
+      relay = saved
+      relay(n)
+    else
+      0 :: Int64
+    end
+  end
+  expect runtimeRelay(1) is 42 :: Int64
+  expect
+    def uncheckedInt64Shadow(raw :: NumericValue)
+      saved = add(raw)
+      if True
+        (raw :: Int64) = 1
+        saved(n)
+      else
+        0 :: Int64
+      end
+    end
+    "defined"
+  fails "E_NO_METHOD"
+  expect
+    def uncheckedRelayShadow(raw :: NumericValue)
+      saved = add(raw)
+      relay = saved
+      if True
+        (raw :: Fits64) = 1
+        relay(n)
+      else
+        0 :: Int64
+      end
+    end
+    "defined"
+  fails "E_NO_METHOD"
+  expect
+    def uncheckedComputedRelay(raw :: NumericValue)
+      saved = add(raw + 0)
+      relay = saved
+      if True
+        (raw :: Fits64) = 1
+        relay(n)
+      else
+        0 :: Int64
+      end
+    end
+    "defined"
+  fails "E_NO_METHOD"
+  savedOuter = add(n)
+  expect
+    def uncheckedOuterRelay(raw :: NumericValue)
+      relay = savedOuter
+      relay(raw)
+    end
+    "defined"
+  fails "E_NO_METHOD"
+  expect
+    def uncheckedCurriedKind(raw :: NumericValue) raw + add(n)(n)
+    "defined"
+  fails "E_NO_METHOD"
+  expect
+    def uncheckedCurriedKindReverse(raw :: NumericValue) add(n)(n) + raw
+    "defined"
+  fails "E_NO_METHOD"
+  divide = /
+  savedDiv = divide(6 :: Float64)
+  expect
+    def uncheckedDivRelay(raw :: Float64)
+      relay = savedDiv
+      relay(raw)
+    end
+    "defined"
+  fails "E_NO_METHOD"
+end
+
+test "A global-scope partial used as an operand keeps its fixed kind"
+  n = 41 :: Int64
+  add = +
+  savedOuter = add(n)
+  expect
+    def uncheckedGlobal(raw :: NumericValue) raw + savedOuter(n)
+    "defined"
+  fails "E_NO_METHOD"
+  expect
+    def uncheckedGlobalReverse(raw :: NumericValue) savedOuter(n) + raw
+    "defined"
+  fails "E_NO_METHOD"
+  expect
+    def uncheckedLocalRelay(raw :: NumericValue)
+      relay = savedOuter
+      raw + relay(n)
+    end
+    "defined"
+  fails "E_NO_METHOD"
+end
+
+test "Mixed integer literal fit requires both integrality and range"
   n = 1 :: Int32
   u = 1 :: UInt64
   expect n + 2147483648 fails "E_NOT_EXACTLY_REPRESENTABLE"
@@ -320,7 +594,7 @@ todo test "Mixed integer literal fit requires both integrality and range"
   expect (2147483647 :: Int32) + 1 fails "E_OVERFLOW"
 end
 
-todo test "Mixed arithmetic chooses a format without rounding input operands"
+test "Mixed arithmetic chooses a format without rounding input operands"
   narrow = 1 :: Int32
   wide = 2 :: Int64
   single = 0.5 :: Float32
@@ -329,7 +603,7 @@ todo test "Mixed arithmetic chooses a format without rounding input operands"
   exactlyPowerOfTwo = 9007199254740992 :: Float64
 
   expect narrow + wide is 3 :: Int64
-  expect single + double is 0.75 :: Float64
+  expect single + double is 3/4 :: Float64
   expect wide + single is 2.5 :: Float64
   assert (double - narrow) == (0 - 0.75)
   expect large - exactlyPowerOfTwo is 1 :: Float64
@@ -422,9 +696,10 @@ true branch. These rules apply before evaluation, including calls through
 successive packs or saved partials. A fraction atom with a zero denominator
 fails during reading with `E_SYNTAX`.
 
-Fixed-width arithmetic depends on the implementation of refinement
-predicates, evidence, and refined signatures. Its executable contracts
-remain todo until those facilities are available.
+Fixed-width mixed `+`, `-`, and `*` use fit predicates and refinement
+evidence. Integer `/` into `RatioW`, `.div` / `.flDiv`, remainder edge
+cases, float underflow, and ratio formats remain todo until those
+facilities land.
 
 ## Integer division and remainder
 
@@ -462,10 +737,70 @@ The remainder is zero and fits its format.
 Paired quotient-and-remainder operators are not in the initial prelude.
 
 ```pattern
-todo test "Float64 operands designate exactly and results round"
+test "Float64 operands designate exactly and results round"
   x = 1 :: Float64
   expect x + 0.1 fails "E_NOT_EXACTLY_REPRESENTABLE"
   expect x + 0f0.1 is 0f1.1 :: Float64
+end
+
+test "Fixed floating powers evaluate and round"
+  expect (2 :: Float64) ^ (-1 :: Float64) is 0.5 :: Float64
+  expect (2 :: Float64) ^ (0.5 :: Float64) is 0x1.6A09E667F3BCD :: Float64
+  expect float32(0.1) ^ (2 :: Float32) is 0x0.028F5C2C :: Float32
+end
+
+test "Mixed floating division requires exact operand fit"
+  expect (6 :: Float64) / 0.1 fails "E_NOT_EXACTLY_REPRESENTABLE"
+  expect 0.1 / (2 :: Float64) fails "E_NOT_EXACTLY_REPRESENTABLE"
+  expect (6 :: Float64) / 0.5 is 12 :: Float64
+  expect 0.5 / (2 :: Float64) is 1/4 :: Float64
+end
+
+test "Nonzero obligations compose through aliases and saved division partials"
+  type NonZeroFloat64 pattern Float64 .where isNonZero
+  divide = /
+  saved = divide(6 :: Float64)
+  def checkedAlias(raw :: Float64)
+    if raw .matches NonZeroFloat64
+      divide(6 :: Float64)(raw)
+    else
+      0 :: Float64
+    end
+  end
+  def checkedSaved(raw :: Float64)
+    if raw .matches NonZeroFloat64
+      saved(raw)
+    else
+      0 :: Float64
+    end
+  end
+  expect checkedAlias(2 :: Float64) is 3 :: Float64
+  expect checkedSaved(2 :: Float64) is 3 :: Float64
+  expect
+    def uncheckedAlias(raw :: Float64) divide(6 :: Float64)(raw)
+    "defined"
+  fails "E_NO_METHOD"
+  expect
+    def uncheckedSaved(raw :: Float64) saved(raw)
+    "defined"
+  fails "E_NO_METHOD"
+  expect
+    def uncheckedFitsOnly(raw :: Float64)
+      if raw .matches Float64
+        divide(6 :: Float64)(raw)
+      else
+        0 :: Float64
+      end
+    end
+    "defined"
+  fails "E_NO_METHOD"
+end
+
+test "Float64 addition rounds integer-valued results beyond 2^53"
+  y = 0x1p53 :: Float64
+  expect y + 1 is 0x1p53 :: Float64
+  expect y * 2 is 0x1p54 :: Float64
+  expect y + (1 :: Float64) is 0x1p53 :: Float64
 end
 
 test "Checked integers reject unrepresentable results"
@@ -692,7 +1027,7 @@ test "An Int refinement can order its input against an exact zero"
   assert not((0 :: Int) .matches PositiveInt)
 end
 
-todo test "Numeric equality applies to literal and bound NumericValues"
+test "Numeric equality applies to literal and bound NumericValues"
   n = 2 :: Int
   two = 2
   expect n === 2 fails "E_INCOMPARABLE_TYPES"
@@ -744,8 +1079,7 @@ test "Bootstrap Int addition preserves its operand format"
 end
 
 test "An exact literal can be added to Int"
-  legacy expect (3 :: Int) + 1 fails "same concrete numeric type"
-  todo expect (3 :: Int) + 1 is 4 :: Int64
+  expect (3 :: Int) + 1 is 4 :: Int64
 end
 
 test "Inexact Float designation"
@@ -758,13 +1092,11 @@ test "A literal with several fixed formats is ambiguous in Number"
 end
 
 test "An exact literal can be added to Float32"
-  legacy expect float32(0.5) + 0.5 fails "same concrete numeric type"
-  todo expect float32(0.5) + 0.5 is 1 :: Float32
+  expect float32(0.5) + 0.5 is 1 :: Float32
 end
 
 test "Float32 equality compares magnitudes with an exact literal"
-  legacy expect float32(0.5) == 0.5 fails "different concrete types cannot be compared"
-  todo expect float32(0.5) == 0.5 is True :: Bool
+  expect float32(0.5) == 0.5 is True :: Bool
 end
 
 test "Numeric conversions preserve format and equality compares magnitudes"
@@ -787,8 +1119,7 @@ test "Numeric conversions preserve format and equality compares magnitudes"
     type UInt64
   is UInt64 :: Type
 
-  legacy expect float32(0.5) == float64(0.5) fails "E_INCOMPARABLE_TYPES"
-  todo expect float32(0.5) == float64(0.5) is True :: Bool
+  expect float32(0.5) == float64(0.5) is True :: Bool
 end
 
 test "C03 exact designation differs from rounding"
