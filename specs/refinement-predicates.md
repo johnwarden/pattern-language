@@ -57,7 +57,7 @@ enum value on its own, use `:isNonZero :: Predicate` or
 `:isSquare :: Predicate`.
 
 ```pattern
-todo test "Refinement descriptors print bare predicate case names"
+test "Refinement descriptors print bare predicate case names"
   p = Pattern(NumericValue .where isNonZero)
   t = Struct(NumericValue .where isNonZero)
   nested = Struct(Box(Pattern(NumericValue .where isNonZero)))
@@ -67,6 +67,19 @@ todo test "Refinement descriptors print bare predicate case names"
   assert parse(Type)(toString(Type)(p)) === p
   assert parse(Type)(toString(Type)(t)) === t
   assert parse(Type)(toString(Type)(nested)) === nested
+end
+```
+
+```pattern
+test "Literal Predicate case names stay quoted outside .where"
+  caseName = Struct(:isNonZero)
+  expect toString(Type)(caseName) is "Struct(:isNonZero)"
+  assert parse(Type)(toString(Type)(caseName)) === caseName
+  assert Struct(:isNonZero) === caseName
+
+  expect toString(Type)(Predicate) is "Struct(:isNegative | :isNonZero | :isPositive | :isSquare)"
+  assert parse(Type)(toString(Type)(Predicate)) === Predicate
+  assert Struct(:isNegative | :isNonZero | :isPositive | :isSquare) === Predicate
 end
 ```
 
@@ -86,7 +99,7 @@ evidence for a runtime value. See the
 
 ```pattern
 test "Refinements require Predicate operands"
-  todo expect
+  expect
     Int .where unknownPredicate
   fails "E_EXPECTED_PREDICATE"
 
@@ -94,10 +107,24 @@ test "Refinements require Predicate operands"
     Int .where "isNonZero"
   fails "E_EXPECTED_PREDICATE"
 
-  # Lambdas remain accepted until portable Predicate-only refinements land.
+  # Predicate enums for refinements are temporary. Function literals should
+  # come back once implemented; do not migrate bootstrap closures onto enums.
   todo expect
     Int .where (n -> True)
   fails "E_EXPECTED_PREDICATE"
+end
+```
+
+```pattern
+test "Ordinary :where constructors stay distinct from refinements"
+  type T struct :where(String, String)
+  s = toString(Type)(T)
+  u = parse(Type)(s)
+  direct = "Struct(:where(String, String))"
+
+  assert T == u
+  expect s is "Struct(:where(String, String))"
+  assert parse(Type)(direct) == T
 end
 ```
 

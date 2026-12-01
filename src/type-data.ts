@@ -6,6 +6,11 @@ import type { Pattern } from "./pattern.ts";
 import type { TypeValue, Value } from "./values.ts";
 import { isOpenPattern, orderedParts } from "./pattern-captures.ts";
 import { DescriptionScope } from "./description-scope.ts";
+import {
+  isPredicateCase,
+  predicateTest,
+  type PredicateCase,
+} from "./refinement-evidence.ts";
 
 export const sym = (name: string): Value => ({ kind: "symbol", name });
 export const lit = (value: string | number): Value => ({
@@ -48,6 +53,7 @@ const reserved = new Set([
   "Type",
   "Struct",
   "Facet",
+  "Pattern",
   "**",
   "UnionType",
   "Literal",
@@ -152,14 +158,21 @@ export function typeDescription(
             primitiveAtoms.has(value.name)
           )
             value = term("Struct", value);
-          if (p.facet && !hasHead(value, "Facet") && !hasHead(value, "Recur"))
-            value = term("Facet", value);
+          if (
+            p.facet &&
+            !hasHead(value, "Facet") &&
+            !hasHead(value, "Pattern") &&
+            !hasHead(value, "Recur")
+          )
+            value = term("Pattern", value);
           return root ? value : wrapType(value);
         };
       }
       case "map":
         if (p.identity !== undefined) {
-          // Predicate enum cases serialize as T .where caseName.
+          // Predicate refinements serialize as curried where(base)(caseName),
+          // distinct from an ordinary constructor headed `:where(...)`.
+          // Printing renders the curried form as `base .where caseName`.
           if (
             Array.isArray(p.identity) &&
             p.identity[0] === "predicate" &&
@@ -168,8 +181,11 @@ export function typeDescription(
           ) {
             const base = encode(p.pattern, root);
             const name = p.identity[1];
-            return (bs) =>
-              term("where", base(bs), { kind: "symbol", name });
+            return (bs) => ({
+              kind: "term" as const,
+              head: term("where", base(bs)),
+              body: [{ label: "_1", value: { kind: "symbol" as const, name } }],
+            });
           }
           return unavailable(
             "refinement types need a portable predicate description before serialization",
@@ -301,13 +317,50 @@ export function typeDescription(
     primitiveAtoms.has(result.name)
   )
     return term("Struct", result);
-  return type.facet && !hasHead(result, "Facet")
-    ? term("Facet", result)
+  // Destination spelling for abstract descriptors (specs/type-values.md).
+  // Bootstrap Facet(...) text still parses; printing uses Pattern(...).
+  return type.facet &&
+    !hasHead(result, "Facet") &&
+    !hasHead(result, "Pattern")
+    ? term("Pattern", result)
     : result;
 }
 
 const hasHead = (v: Value, name: string): boolean =>
   v.kind === "term" && v.head.kind === "symbol" && v.head.name === name;
+
+/**
+ * Normalize type-description trees before schema validation:
+ * - destination `Pattern(...)` heads → bootstrap `Facet(...)` (same abstract kind)
+ *
+ * Curried `where(base)(pred)` stays curried so it stays distinct from an
+ * ordinary `:where(...)` constructor. Literal payloads are inert value data
+ * and are not rewritten.
+ */
+export function normalizeWhereApplications(value: Value): Value {
+  const v = bare(value);
+  if (v.kind !== "term") return v;
+  const head = bare(v.head);
+  if (head.kind === "symbol" && head.name === "Literal")
+    return {
+      kind: "term",
+      head: sym("Literal"),
+      body: v.body,
+    };
+  const normalizedHead =
+    head.kind === "symbol" && head.name === "Pattern"
+      ? sym("Facet")
+      : normalizeWhereApplications(v.head);
+  return {
+    kind: "term",
+    head: normalizedHead,
+    body: v.body.map((f) => ({
+      ...f,
+      value: normalizeWhereApplications(f.value),
+    })),
+  };
+}
+
 /**
  * Destination concrete descriptors print as Struct(...).
  * Bootstrap Type(...) rewrites in place, preserving the whole body.
@@ -317,6 +370,7 @@ export const wrapType = (description: Value): Value => {
     return { kind: "term", head: sym("Struct"), body: description.body };
   if (
     hasHead(description, "Facet") ||
+    hasHead(description, "Pattern") ||
     hasHead(description, "Struct") ||
     (description.kind === "symbol" && primitiveAtoms.has(description.name)) ||
     hasHead(description, "Recur") ||
@@ -451,6 +505,42 @@ export function descriptionPattern(
       ];
       return alternatives(choices);
     }
+    // Curried where(base)(caseName) is a refinement. A flat `:where(...)`
+    // term is an ordinary constructor and falls through to the node case.
+    if (
+      v.head.kind === "term" &&
+      v.head.head.kind === "symbol" &&
+      v.head.head.name === "where" &&
+      args(v.head).length === 1 &&
+      args(v).length === 1
+    ) {
+      const baseValue = args(v.head)[0];
+      const predicate = bare(args(v)[0]);
+      if (predicate.kind !== "symbol" || !isPredicateCase(predicate.name))
+        throw new LanguageError(
+          "where requires a Predicate case as its second argument",
+          undefined,
+          {
+            code: "E_EXPECTED_PREDICATE",
+            phase: "declaration",
+            notes: [
+              "Pass a Predicate case such as isNonZero; typed reading does not evaluate operands.",
+            ],
+          },
+        );
+      const enumCase = predicate.name as PredicateCase;
+      const basePattern = child(baseValue, "where base");
+      return {
+        kind: "map",
+        localCaptures: true,
+        identity: ["predicate", enumCase],
+        pattern: basePattern,
+        validate: (fields) =>
+          fields.every((f) => predicateTest(enumCase, f.value)),
+        failure: "value does not satisfy subset " + enumCase,
+        transform: (fields) => fields,
+      };
+    }
     if (v.head.kind === "symbol") {
       switch (v.head.name) {
         case "TreeGrammar":
@@ -467,9 +557,10 @@ export function descriptionPattern(
           };
         case "Type":
         case "Struct":
-        case "Facet": {
+        case "Facet":
+        case "Pattern": {
           const kind = v.head.name === "Type" ? "Struct" : v.head.name;
-          const facet = kind === "Facet";
+          const facet = kind === "Facet" || kind === "Pattern";
           const enclosingBoundary = facetBoundary;
           facetBoundary = facet;
           let pattern: Pattern<Value>;
@@ -479,7 +570,7 @@ export function descriptionPattern(
             while (
               input.kind === "term" &&
               input.head.kind === "symbol" &&
-              ["Type", "Struct", "Facet"].includes(input.head.name)
+              ["Type", "Struct", "Facet", "Pattern"].includes(input.head.name)
             )
               input = args(input)[0];
           }

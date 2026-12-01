@@ -161,5 +161,5 @@ test "Overlapping abstract facet members retain spaces"
   def Colored type :Rect(Float, Float, color: String)
   def Rectangular type :Rect(w :: Float, h :: Float, **)
 
-  expect UnionType(type Rectangular, type Colored) is UnionType(Facet(Apply(:Rect, OpenFields(Fields(Float64, Float64), labels: True, positional: False))), Struct(Rect(Float64, Float64, color: String))) :: Type
+  expect UnionType(type Rectangular, type Colored) is UnionType(Pattern(Apply(:Rect, OpenFields(Fields(Float64, Float64), labels: True, positional: False))), Struct(Rect(Float64, Float64, color: String))) :: Type
 end

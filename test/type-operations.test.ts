@@ -17,7 +17,9 @@ const errorCode = (source: string, code: string) =>
   );
 
 test("where and matches have no reserved surface syntax", () => {
-  for (const name of ["where", "matches", "custom"])
+  // `where` prints as dotted infix so type text round-trips as `T .where p`.
+  assert.equal(normal(parseExpression("a .where b")), "a .where b");
+  for (const name of ["matches", "custom"])
     assert.equal(normal(parseExpression(`a .${name} b`)), `${name}(a)(b)`);
   for (const name of ["where", "matches"]) {
     const tree = parseSurface(`a ${name} b`);

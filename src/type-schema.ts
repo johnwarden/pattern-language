@@ -34,7 +34,7 @@ def PatternSymbol
   (type Symbol) .where (s -> patternSymbol(s))
 end
 # Type(Pattern(...)) remains so bootstrap text that still prints Type(...) validates; wrapType rewrites it to Struct.
-def Pattern(t :: Type) type NumericValue | String | Bool | PatternSymbol | ReservedSymbol | Type(Pattern(t)) | :Struct(Pattern(t)) | :Facet(Pattern(t)) | :TreeGrammar(t) | :UnionType(first :: t,rest... :: t*) | :Literal(Data) | :Row(FieldPack(Pattern(t))) | :Collect(Pattern(t)) | :Apply(Pattern(t),FieldPack(Pattern(t))) | :Postfix(Pattern(t),Pattern(t)) | :Recursive(Pattern(t)) | :Recur(Index) | :Union(patterns... :: Pattern(t)*) | :|(Pattern(t))(Pattern(t)) | (head :: OrdinaryHead)(fields... :: FieldPattern(Pattern(t))*,**)
+def Pattern(t :: Type) type NumericValue | String | Bool | PatternSymbol | ReservedSymbol | Type(Pattern(t)) | :Struct(Pattern(t)) | :Facet(Pattern(t)) | :TreeGrammar(t) | :UnionType(first :: t,rest... :: t*) | :Literal(Data) | :Row(FieldPack(Pattern(t))) | :Collect(Pattern(t)) | :Apply(Pattern(t),FieldPack(Pattern(t))) | :Postfix(Pattern(t),Pattern(t)) | :Recursive(Pattern(t)) | :Recur(Index) | :Union(patterns... :: Pattern(t)*) | :|(Pattern(t))(Pattern(t)) | :where(Pattern(t))(PatternSymbol) | (head :: OrdinaryHead)(fields... :: FieldPattern(Pattern(t))*,**)
 def TypeDescription Facet(type ReservedSymbol | :Recur(Index) | Type(Pattern(TypeDescription)) | :Struct(Pattern(TypeDescription)) | :Facet(Pattern(TypeDescription)) | :TreeGrammar(TypeDescription) | :UnionType(first :: TypeDescription,rest... :: TypeDescription*))
 type TypeDescription
 `;

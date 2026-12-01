@@ -820,7 +820,7 @@ test("facet descriptions are ordinary reconstructible values", () => {
   assert.equal(
     run(
       full +
-        "t = type Rectangular\nu = parse(Type)(toString(Type)(t))\nFacet(body) = t\n(t == u,Facet(body) == t)",
+        "t = type Rectangular\nu = parse(Type)(toString(Type)(t))\nPattern(body) = t\n(t == u,Pattern(body) == t)",
     ),
     "(True, True)",
   );

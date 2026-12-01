@@ -120,7 +120,7 @@ evidence from their types or earlier explicit checks. The [Predicate enum](refin
 initial refinement predicates. See [refinement evidence](refinement-evidence.md).
 
 ```pattern
-todo test "Abstract refinement and concrete carveout both use named predicates"
+test "Abstract refinement and concrete carveout both use named predicates"
   type NonZeroRational pattern NumericValue .where isNonZero
   type NonZeroId struct NumericValue .where isNonZero
 
@@ -271,7 +271,7 @@ end
 ```
 
 ```pattern
-todo test "parse(Type) on text with .where p does not call p"
+test "parse(Type) on text with .where p does not call p"
   calls = 0
   def p(n :: NumericValue)
     calls = calls + 1
@@ -280,6 +280,22 @@ todo test "parse(Type) on text with .where p does not call p"
 
   expect parse(Type)("Pattern(NumericValue .where p)") fails "E_EXPECTED_PREDICATE"
   assert calls == 0
+end
+```
+
+```pattern
+test "Literal payloads keep Pattern and where application structure"
+  patternLiteral = parse(Type)("Struct(Literal(Pattern(A)))")
+  patternValue = parse(patternLiteral)("Node(Pattern, {A})")
+  assert patternValue === Pattern(:A)
+  assert patternValue .matches patternLiteral
+  assert parse(Type)(toString(Type)(patternLiteral)) === patternLiteral
+
+  whereLiteral = parse(Type)("Struct(Literal(where(A)(B)))")
+  whereValue = parse(whereLiteral)("where(A)(B)")
+  assert whereValue .matches whereLiteral
+  expect toString(whereLiteral)(whereValue) is "A .where B"
+  assert parse(Type)(toString(Type)(whereLiteral)) === whereLiteral
 end
 ```
 

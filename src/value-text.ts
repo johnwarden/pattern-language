@@ -32,6 +32,7 @@ import { typeIdentity } from "./type-descriptor.ts";
 import { typeData, typeDescription, wrapType, sym, lit } from "./type-data.ts";
 import { isInfixApplication } from "./application-format.ts";
 import { infixPunctuation } from "./lexical.ts";
+import { isPredicateCase } from "./refinement-evidence.ts";
 
 const singleton = (value: Syntax) => [{ label: "_1", value }];
 /** Value text prints every symbol bare. Colon quotation is a code-domain form. */
@@ -45,6 +46,7 @@ const reserved = new Set([
   "Struct",
   "UnionType",
   "Facet",
+  "Pattern",
   "**",
   "String",
   "Node",
@@ -345,7 +347,7 @@ export function valueText(
       if (
         domain &&
         h.kind === "symbol" &&
-        ["Type", "Struct", "UnionType", "Facet"].includes(h.name)
+        ["Type", "Struct", "UnionType", "Facet", "Pattern"].includes(h.name)
       ) {
         try {
           const decoded = domain.type(v);
@@ -359,6 +361,7 @@ export function valueText(
               "E_TYPE_UNION_SYNTAX",
               "E_TYPE_SERIALIZATION",
               "E_VALUE_REPRESENTATION",
+              "E_EXPECTED_PREDICATE",
             ].includes(error.diagnostic.code)
           )
             throw error;
@@ -499,6 +502,39 @@ function descriptionSyntax(
     if (v.kind === "term") {
       const rewritten = rewrite?.(v, (x) => go(x));
       if (rewritten) return rewritten;
+      // Curried where(base)(caseName) → `base .where caseName`. Bare Predicate
+      // case names are only unquoted as the right operand of `.where`.
+      if (
+        v.head.kind === "term" &&
+        v.head.head.kind === "symbol" &&
+        v.head.head.name === "where" &&
+        v.head.body.length === 1 &&
+        v.body.length === 1 &&
+        v.body[0].label === "_1"
+      ) {
+        const predicate = v.body[0].value;
+        return {
+          kind: "apply",
+          head: {
+            kind: "apply",
+            head: { kind: "symbol", name: "where", quoted: false },
+            body: [{ label: "_1", value: go(v.head.body[0].value) }],
+          },
+          body: [
+            {
+              label: "_1",
+              value:
+                predicate.kind === "symbol" && isPredicateCase(predicate.name)
+                  ? {
+                      kind: "symbol",
+                      name: predicate.name,
+                      quoted: false,
+                    }
+                  : go(predicate),
+            },
+          ],
+        };
+      }
       const headSyntax = go(v.head, true);
       if (v.head.kind === "symbol" && v.head.name === "Literal")
         return {
@@ -848,12 +884,13 @@ export function parseValueText(
         if (
           n.head.name === "Type" ||
           n.head.name === "Struct" ||
-          n.head.name === "Facet"
+          n.head.name === "Facet" ||
+          n.head.name === "Pattern"
         )
-          return n.head.name === "Facet"
+          return n.head.name === "Facet" || n.head.name === "Pattern"
             ? domain.type({
                 kind: "term",
-                head: sym("Facet"),
+                head: sym(n.head.name),
                 body: [
                   { label: "_1", value: decode(positional(n, 1)[0], true) },
                 ],

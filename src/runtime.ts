@@ -53,6 +53,7 @@ import {
   typeData,
   descriptionPattern,
   descriptionKey,
+  normalizeWhereApplications,
   term,
 } from "./type-data.ts";
 import {
@@ -1231,6 +1232,9 @@ export class Interpreter {
         return this.structuralType(term("Facet", pattern));
       }),
     ]);
+    // Pattern(...) is the destination spelling for Facet(...). It is a prelude
+    // alias (see DEFAULT_PRELUDE) so TYPE_SCHEMA's helper named Pattern is not
+    // shadowed when that schema source runs in an ordinary interpreter.
     const unionConstructor = this.native("UnionType", [1], (members) =>
       this.unionType(members),
     );
@@ -2166,10 +2170,32 @@ export class Interpreter {
     if (body.length !== 1) return this.evaluateFields(body, env);
     const arg = body[0].value;
     // Known Predicate case names designate the enum member and ignore bindings
-    // (specs/refinement-predicates.md). Other operands evaluate normally so
-    // bootstrap function predicates and wrappers keep working.
-    if (arg.kind === "symbol" && !arg.quoted && isPredicateCase(arg.name))
-      return singleton(this.predicateValue(arg.name));
+    // (specs/refinement-predicates.md). Unbound bare lower-camel names are
+    // unknown tags (E_EXPECTED_PREDICATE), not free variables. Bound names and
+    // other operands still evaluate so bootstrap wrappers/lambdas keep working
+    // until Predicate-only refinements land.
+    if (
+      arg.kind === "symbol" &&
+      !arg.quoted &&
+      ordinarySymbolCategory(arg.name) === "LowerCamelSymbol"
+    ) {
+      if (isPredicateCase(arg.name))
+        return singleton(this.predicateValue(arg.name));
+      // Use the evaluation env (parameters, locals), not only the lexical
+      // snapshot from parse time — definition-time evidence checking binds
+      // parameters into a fresh scope before walking the body.
+      if (!env.get(arg.name) && !env.visible(arg.name).length)
+        throw new LanguageError(
+          "where requires a Predicate case as its second argument",
+          arg.span,
+          {
+            code: "E_EXPECTED_PREDICATE",
+            notes: [
+              "Pass a Predicate case such as isNonZero; a bare name after .where is an enum tag, not a binding.",
+            ],
+          },
+        );
+    }
     return this.evaluateFields(body, env);
   }
   private predicateValue(name: string): Value {
@@ -3993,7 +4019,7 @@ export class Interpreter {
     if (
       value.kind !== "term" ||
       value.head.kind !== "symbol" ||
-      !["Type", "Struct", "UnionType", "Facet", "TreeGrammar"].includes(
+      !["Type", "Struct", "UnionType", "Facet", "Pattern", "TreeGrammar"].includes(
         value.head.name,
       )
     )
@@ -4063,6 +4089,8 @@ export class Interpreter {
     if (description.kind === "type") return description;
     if (description.kind === "symbol" && primitiveNames.has(description.name))
       return this.primitives.get(primitiveNames.get(description.name)!)!;
+    // Pattern(...) → Facet(...); leave curried where(base)(case) intact.
+    description = normalizeWhereApplications(description);
     const pattern = descriptionPattern(description, {
       validate: validateDescription,
       primitive: (name) => this.primitives.get(name),
@@ -4078,7 +4106,7 @@ export class Interpreter {
       !(
         description.kind === "term" &&
         description.head.kind === "symbol" &&
-        description.head.name === "Facet"
+        ["Facet", "Pattern"].includes(description.head.name)
       )
     )
       throw new LanguageError(
@@ -4102,15 +4130,15 @@ export class Interpreter {
       facet:
         description.kind === "term" &&
         description.head.kind === "symbol" &&
-        description.head.name === "Facet",
+        ["Facet", "Pattern"].includes(description.head.name),
       packaged:
         description.kind === "term" &&
         description.head.kind === "symbol" &&
-        description.head.name === "Facet",
+        ["Facet", "Pattern"].includes(description.head.name),
       transparent:
         description.kind === "term" &&
         description.head.kind === "symbol" &&
-        description.head.name === "Facet",
+        ["Facet", "Pattern"].includes(description.head.name),
     };
     const type = this.descriptionType(
       () => pattern,
@@ -4136,7 +4164,7 @@ export class Interpreter {
     if (
       normalized.kind === "term" &&
       normalized.head.kind === "symbol" &&
-      normalized.head.name === "Facet" &&
+      ["Facet", "Pattern"].includes(normalized.head.name) &&
       !type.facet
     )
       return this.structuralType(normalized);
@@ -4164,7 +4192,9 @@ export class Interpreter {
       if (
         value.kind === "term" &&
         value.head.kind === "symbol" &&
-        ["Type", "Struct", "UnionType", "Facet"].includes(value.head.name)
+        ["Type", "Struct", "UnionType", "Facet", "Pattern"].includes(
+          value.head.name,
+        )
       )
         return this.structuralType(value);
       throw new LanguageError(
