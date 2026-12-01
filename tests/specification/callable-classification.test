@@ -1,0 +1,101 @@
+test "Bare fixed-format types keep function inputs concrete"
+  integer = (x :: Int64) -> x
+  floating = (x :: Float64) -> x
+  assert not(integer .matches PolymorphicValue)
+  assert not(floating .matches PolymorphicValue)
+end
+
+test "Aliases of concrete types keep function inputs concrete"
+  integerType = Int
+  floatingType = Float
+  integer = (x :: integerType) -> x
+  floating = (x :: floatingType) -> x
+  assert not(integer .matches PolymorphicValue)
+  assert not(floating .matches PolymorphicValue)
+  expect integer(2 :: Int) is 2 :: Int64
+  expect floating(0.5 :: Float) is 0.5 :: Float64
+end
+
+test "Written single-member patterns remain abstract function inputs"
+  type AbstractInt pattern Int64
+  named = (x :: AbstractInt) -> x
+  inline = (x :: (pattern Int64)) -> x
+  bootstrap = (x :: (abstract Int64)) -> x
+  assert named .matches PolymorphicValue
+  assert inline .matches PolymorphicValue
+  assert bootstrap .matches PolymorphicValue
+  expect named(2 :: Int) is 2 :: Int64
+  expect inline(2 :: Int) is 2 :: Int64
+end
+
+test "Abstract union inputs preserve their concrete member values"
+  type Choice pattern Int64 | String
+  alias = Choice
+  identity = (x :: alias) -> x
+  assert identity .matches PolymorphicValue
+  expect identity(2 :: Int) is 2 :: Int64
+  expect identity("two") is "two" :: String
+end
+
+test "Abstract refinements classify by their input domain"
+  type NonZeroFloat pattern Float .where isNonZero
+  abstractInput = (x :: NonZeroFloat) -> x
+  concreteInput = (x :: (Float .where isNonZero)) -> x
+  assert abstractInput .matches PolymorphicValue
+  assert not(concreteInput .matches PolymorphicValue)
+  expect abstractInput(2 :: Float) is 2 :: Float64
+  expect concreteInput(2 :: Float) is 2 :: Float64
+end
+
+test "Concrete input boundaries contain abstract fields"
+  type ValueBox struct Box(value :: Any)
+  type ChoiceBox struct Int64 | String
+  box = (x :: ValueBox) -> x
+  choice = (x :: ChoiceBox) -> x
+  assert not(box .matches PolymorphicValue)
+  assert not(choice .matches PolymorphicValue)
+end
+
+test "Classification does not evaluate the function body"
+  type AbstractInt pattern Int64
+  concreteInput = (x :: Int) -> (1 / 0)
+  abstractInput = (x :: AbstractInt) -> (1 / 0)
+  assert not(concreteInput .matches PolymorphicValue)
+  assert abstractInput .matches PolymorphicValue
+  assert not(2 .matches PolymorphicValue)
+end
+
+test "The callable classifier is an ordinary type binding"
+  assert PolymorphicValue .matches Type
+  assert :PolymorphicValue .matches UpperCamelSymbol
+end
+
+test "A single concrete named function can be captured without becoming polymorphic"
+  legacy expect
+    def identity(x :: Int) x
+    saved = identity
+    not(saved .matches PolymorphicValue)
+  fails "E_FUNCTION_NOT_VALUE"
+  todo expect
+    def identity(x :: Int) x
+    saved = identity
+    not(saved .matches PolymorphicValue)
+  is True :: Bool
+end
+
+todo test "A single abstract named function can be captured as a polymorphic value"
+  type AbstractInt pattern Int64
+  def identity(x :: AbstractInt) x
+  saved = identity
+  assert saved .matches PolymorphicValue
+  expect saved(2 :: Int) is 2 :: Int64
+end
+
+todo test "A captured overload group retains its concrete callable alternatives"
+  def identity(x :: Int) x
+  def identity(x :: String) x
+  saved = identity
+  assert saved .matches PolymorphicValue
+  expect saved(2 :: Int) is 2 :: Int64
+  expect saved("two") is "two" :: String
+end
