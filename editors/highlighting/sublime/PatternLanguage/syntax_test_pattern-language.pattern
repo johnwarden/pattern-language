@@ -1,6 +1,19 @@
 # SYNTAX TEST "Packages/PatternLanguage/PatternLanguage.sublime-syntax"
 # Generated from test/cases.json; expectations are authored, not recorded output.
 
+# fixed-width types and refinement assertions
+assert value .matches Int32
+# <- keyword.control
+#^^^^^ keyword.control
+#                     ^^^^^ support.type
+Int64 UInt64 Predicate :isPositive :Int32
+# <- support.type
+#^^^^ support.type
+#     ^^^^^^ support.type
+#            ^^^^^^^^^ support.type
+#                       ^^^^^^^^^^ constant.other.symbol
+#                                   ^^^^^ constant.other.symbol
+
 # hash comments touch punctuation and identifiers
 x# this is a comment
 # <- variable.other - comment

@@ -1,5 +1,18 @@
 [
   {
+    "name": "fixed-width types and refinement assertions",
+    "source": "assert value .matches Int32\nInt64 UInt64 Predicate :isPositive :Int32",
+    "checks": [
+      { "line": 0, "text": "assert", "scope": "keyword.control" },
+      { "line": 0, "text": "Int32", "scope": "support.type" },
+      { "line": 1, "text": "Int64", "scope": "support.type" },
+      { "line": 1, "text": "UInt64", "scope": "support.type" },
+      { "line": 1, "text": "Predicate", "scope": "support.type" },
+      { "line": 1, "text": ":isPositive", "offset": 1, "scope": "constant.other.symbol" },
+      { "line": 1, "text": ":Int32", "offset": 1, "scope": "constant.other.symbol" }
+    ]
+  },
+  {
     "name": "hash comments touch punctuation and identifiers",
     "source": "x# this is a comment\nx@# also a comment\n\"# stays in text\"",
     "checks": [

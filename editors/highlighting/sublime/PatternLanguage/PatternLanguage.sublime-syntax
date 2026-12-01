@@ -43,13 +43,13 @@ contexts:
       scope: constant.numeric.pattern-language
     - match: (?<![\p{L}\p{N}_])(?:def|type|macro|struct|pattern|abstract|concrete|unionType)(?![\p{L}\p{N}_])
       scope: storage.type.pattern-language
-    - match: (?<![\p{L}\p{N}_])(?:if|else|match|end)(?![\p{L}\p{N}_])
+    - match: (?<![\p{L}\p{N}_])(?:if|else|match|assert|end)(?![\p{L}\p{N}_])
       scope: keyword.control.pattern-language
-    - match: (?<![\p{L}\p{N}_])(?:test|expect|is|fails|contains|assert|todo|legacy)(?![\p{L}\p{N}_])
+    - match: (?<![\p{L}\p{N}_])(?:test|expect|is|fails|contains|todo|legacy)(?![\p{L}\p{N}_])
       scope: keyword.other.test.pattern-language
     - match: (?<![\p{L}\p{N}_])(?:True|False)(?![\p{L}\p{N}_])
       scope: constant.language.pattern-language
-    - match: (?<![\p{L}\p{N}_])(?:Any|Body|Bool|Code|Expression|Float|Float32|Float64|Int|LowerCamelSymbol|PunctuationSymbol|NumericValue|ReservedSymbol|String|Symbol|Type|UpperCamelSymbol|UpperSnakeSymbol)(?![\p{L}\p{N}_])
+    - match: (?<![\p{L}\p{N}_])(?:Any|Body|Bool|Code|Expression|Float|Float32|Float64|Int|Int32|Int64|UInt64|LowerCamelSymbol|PunctuationSymbol|NumericValue|Predicate|ReservedSymbol|String|Symbol|Type|UpperCamelSymbol|UpperSnakeSymbol)(?![\p{L}\p{N}_])
       scope: support.type.pattern-language
     - match: (?<![\p{L}\p{N}_])(?:[a-z][A-Za-z0-9]*)(?![\p{L}\p{N}_])(?=:(?!:))
       scope: entity.name.tag.pattern-language
