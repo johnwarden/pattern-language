@@ -57,13 +57,13 @@ test("captures cannot cross an inline type boundary, but may be deeply nested pa
 });
 
 test("labeled structural patterns introduce only their own captures in every binding context", () => {
-  assert.equal(run("(shape: Rect(w,h)) = (shape: Rect(3,4))\n(w,h)"), "(3, 4)");
-  assert.equal(run("def f(shape: Rect(w,h)) w + h\nf(shape: Rect(3,4))"), "7");
+  assert.equal(run("(shape: Rect(w,h)) = (shape: Rect(3,4) :: Expression)\n(w,h)"), "(3, 4)");
+  assert.equal(run("def f(shape: Rect(w,h)) w + h\nf(shape: Rect(3,4) :: Expression)"), "7");
   assert.equal(
     run("match Box(shape: Rect(3,4))\n  Box(shape: Rect(w,h)) -> w + h\nend"),
     "7",
   );
-  rejects("(shape: Rect(w,h)) = (shape: Rect(3,4))\nshape", "E_UNBOUND_NAME");
+  rejects("(shape: Rect(w,h)) = (shape: Rect(3,4) :: Expression)\nshape", "E_UNBOUND_NAME");
   assert.equal(
     run("(color: (type :Red | :Black)) = (color: :Red)\ncolor"),
     "Red",

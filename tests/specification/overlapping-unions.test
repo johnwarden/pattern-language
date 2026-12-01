@@ -154,7 +154,7 @@ end
 test "Recursive alternatives normalize after the full type is available"
   def Chain type :Nil | :Cons(Int, Chain) | Cons(Int, Chain)
   assert :Nil .matches Chain
-  assert Cons(1, :Nil) .matches Chain
+  assert (Cons(1, :Nil) :: Expression) .matches Chain
 end
 
 test "Overlapping abstract facet members retain spaces"

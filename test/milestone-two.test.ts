@@ -177,8 +177,8 @@ test("duplicate capture diagnostics agree across every applicable pattern contex
   const spec = "Box(n :: Int,n :: Int)",
     value = "Box(1,2)";
   const contexts = [
-    spec + " = " + value + "\nn",
-    "def f(" + spec + ")\n  n\nend\nf(" + value + ")",
+    spec + " = " + value + " :: Expression\nn",
+    "def f(" + spec + ")\n  n\nend\nf(" + value + " :: Expression)",
     "match " + value + "\n  " + spec + " -> n\nend",
     "macro :take Args(" + spec + ") Code$` $n\n(take Args(" + value + "))",
     "def B type " + spec + "\n0",

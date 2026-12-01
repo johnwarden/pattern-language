@@ -14,7 +14,7 @@ end
 test "Alternative branch captures erase without shared slots"
   t = type :A(Int) | :B(Int)
   u = parse(Type)(toString(Type)(t))
-  (same, a, b) = (t == u, A(1) .matches u, B(2) .matches u)
+  (same, a, b) = (t == u, (A(1) :: Expression) .matches u, (B(2) :: Expression) .matches u)
 
   assert same
   assert a
@@ -24,7 +24,7 @@ end
 test "A nested alternative still matches after reconstruction"
   t = type :Pair((:A(Int) | :B(Int)), Int)
 
-  assert Pair(A(1), 2) .matches t
+  assert (Pair(A(1), 2) :: Expression) .matches t
 end
 
 test "Refinements preserve the concrete member selected by a union"
@@ -48,11 +48,11 @@ end
 test "Failed dispatch candidates do not evaluate defaults"
   def f(A(y: Int = 1 / 0), x: Int) 1
   def f(A(), x: String) 2
-  expect f(A(), x: "hello") is 2 :: NumericValue
+  expect f(A() :: Expression, x: "hello") is 2 :: NumericValue
 
   def g(A(x: Int = 1 / 0)) 1
   def g(B()) 2
-  expect g(B()) is 2 :: NumericValue
+  expect g(B() :: Expression) is 2 :: NumericValue
 
   def h(x: Int, y: Int = 1 / 0) 1
   def h(x: String) 2

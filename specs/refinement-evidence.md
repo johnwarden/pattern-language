@@ -600,10 +600,10 @@ test "Distinct closed labeled structural parameters remain disjoint overloads"
   type Rect struct Rect(...)
   def f(Rect(x: Int, y: Int)) "xy"
   def f(Rect(x: Int, z: Int)) "xz"
-  expect f(Rect(x: 1, y: 2)) is "xy"
-  expect f(Rect(x: 1, z: 3)) is "xz"
-  assert not(Rect(x: 1, y: 2, z: 3) .matches Rect(x: Int, y: Int))
-  assert not(Rect(x: 1, y: 2, z: 3) .matches Rect(x: Int, z: Int))
+  expect f(Rect(x: 1, y: 2) :: Expression) is "xy"
+  expect f(Rect(x: 1, z: 3) :: Expression) is "xz"
+  assert not((Rect(x: 1, y: 2, z: 3) :: Expression) .matches (type Rect(x: Int, y: Int)))
+  assert not((Rect(x: 1, y: 2, z: 3) :: Expression) .matches (type Rect(x: Int, z: Int)))
 end
 
 test "Box Int and Box Float64 facets are disjoint overloads"

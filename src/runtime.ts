@@ -64,7 +64,6 @@ import {
 import type { TextDomain } from "./value-text.ts";
 import { Grammar, DEFAULT_GRAMMAR, syntaxGrammars } from "./grammar.ts";
 import {
-  annotatedPatternTypes,
   elaborateSequenceGrammar,
   regroupAssignmentLine,
   sequenceGrammarParts,
@@ -146,6 +145,25 @@ import type {
   Accessor,
   Binding,
 } from "./values.ts";
+/** Context for constructor / symbol-tag designators (D03 / E_UNTYPED_EXPRESSION). */
+type DesignatorContext = {
+  /** Expected type from ascription or a typed binding/argument. */
+  expected?: TypeValue;
+  /** Parent typed context allows nested raw designators pending outer check. */
+  allowRawDesignators?: boolean;
+  /** Recorded when an un-ascribed bare constructor relied on this context. */
+  onRawDesignator?: (node: Syntax, value?: Value) => void;
+};
+/** Expected argument types derived from a compiled parameter/binding pattern. */
+type ExpectedPattern = {
+  positional: TypeValue[][];
+  hasRest: boolean;
+  rest: TypeValue[];
+  named: Map<string, TypeValue[]>;
+  requiredNamed: Set<string>;
+  openLabels: boolean;
+  ignorePositions: boolean;
+};
 let nextId = 1;
 const schemaCache = new Map<
   string,
@@ -1378,19 +1396,23 @@ export class Interpreter {
     );
   }
   /** Execute lowered block operations; no surface binding operator is interpreted here. */
-  private evaluateCore(core: Core, env: Scope): Field<Value>[] {
+  private evaluateCore(
+    core: Core,
+    env: Scope,
+    ctx?: DesignatorContext,
+  ): Field<Value>[] {
     let result: Field<Value>[] = [];
     for (let node = core; node.kind !== "done"; node = node.next) {
       this.tick();
+      const tail = node.next.kind === "done";
       try {
-        if (node.kind === "then") result = this.evaluate(node.expression, env);
+        if (node.kind === "then")
+          result = this.evaluate(node.expression, env, tail ? ctx : undefined);
         else {
-          const values = this.evaluateFields(
-            node.value,
-            env,
-            this.expectedFieldsFromPattern(node.pattern, env),
-          );
-          const matched = this.matchParameters(node.pattern, values, env);
+          const compiled = this.compiler(env, false).fields(node.pattern);
+          const spec = this.expectedPatternFromCompiled(compiled);
+          const values = this.evaluateFields(node.value, env, [spec]);
+          const matched = this.interpretMatch(compiled, values);
           // Same block scope deliberately preserves duplicate-name errors and REPL bindings.
           const runtime = [
             ...node.value.map((e) => e.value),
@@ -1442,8 +1464,9 @@ export class Interpreter {
     env: Scope,
     local = true,
     repl = false,
+    ctx?: DesignatorContext,
   ): Field<Value>[] {
-    if (n.kind !== "block") return this.evaluate(n, env);
+    if (n.kind !== "block") return this.evaluate(n, env, ctx);
     const outerGrammar = this.grammar;
     if (local) {
       env = new Scope(env);
@@ -1459,7 +1482,7 @@ export class Interpreter {
       );
       if (microLines.every((line) => this.canLowerWithoutStaging(line, env))) {
         const tree = { ...n, lines: microLines };
-        const result = this.evaluateCore(lowerBlock(tree, repl), env);
+        const result = this.evaluateCore(lowerBlock(tree, repl), env, ctx);
         if (!local) this.lastTree = tree;
         return result;
       }
@@ -1471,7 +1494,7 @@ export class Interpreter {
       };
       const tree = this.grammar.elaborate(
         n,
-        (line) => {
+        (line, isTail) => {
           try {
             if (line.kind === "form" && line.name === "Definition") {
               this.grammar.registerDefinition(line);
@@ -1479,7 +1502,11 @@ export class Interpreter {
               return line;
             }
             flush();
-            result = this.evaluateCore(lowerStatement(line), env);
+            result = this.evaluateCore(
+              lowerStatement(line),
+              env,
+              isTail ? ctx : undefined,
+            );
             let expanded = line;
             while (this.expandedForms.has(expanded))
               expanded = this.expandedForms.get(expanded)!;
@@ -1508,15 +1535,37 @@ export class Interpreter {
       throw new LanguageError(n.name + " requires one " + name);
     return xs[0].value;
   }
-  private evaluate(n: Syntax, env: Scope): Field<Value>[] {
+  private evaluate(
+    n: Syntax,
+    env: Scope,
+    ctx?: DesignatorContext,
+  ): Field<Value>[] {
     try {
-      return this.evaluateNode(n, env);
+      const inner: DesignatorContext | undefined = ctx?.expected
+        ? { allowRawDesignators: true }
+        : ctx?.allowRawDesignators
+          ? ctx
+          : undefined;
+      const fields = this.evaluateNode(n, env, inner);
+      if (!ctx?.expected) return fields;
+      return this.check(ctx.expected, single(fields, "annotation"), env);
     } catch (error) {
       if (error instanceof LanguageError) error.at(n.span);
       throw error;
     }
   }
-  private evaluateNode(n: Syntax, env: Scope): Field<Value>[] {
+  private untypedExpression(n: Syntax): never {
+    throw new LanguageError(
+      "constructor or symbol-tag expression requires a concrete type",
+      n.span,
+      { code: "E_UNTYPED_EXPRESSION" },
+    );
+  }
+  private evaluateNode(
+    n: Syntax,
+    env: Scope,
+    ctx?: DesignatorContext,
+  ): Field<Value>[] {
     this.tick();
     if (n.kind === "template") {
       const fragments = [""],
@@ -1740,7 +1789,15 @@ export class Interpreter {
           index++;
           continue;
         }
-        appendRow(this.evaluateFields(packOf(line), env), line.kind === "pack");
+        appendRow(
+          this.evaluateFields(
+            packOf(line),
+            env,
+            [],
+            ctx?.allowRawDesignators ? ctx : undefined,
+          ),
+          line.kind === "pack",
+        );
       }
       return singleton({
         kind: "term",
@@ -1757,8 +1814,14 @@ export class Interpreter {
         ],
       });
     }
-    if (n.kind === "block") return this.evaluateBlock(n, env);
-    if (n.kind === "pack") return this.evaluateFields(n.body, env);
+    if (n.kind === "block") return this.evaluateBlock(n, env, true, false, ctx);
+    if (n.kind === "pack")
+      return this.evaluateFields(
+        n.body,
+        env,
+        [],
+        ctx?.allowRawDesignators ? ctx : undefined,
+      );
     if (n.kind === "literal") {
       if (typeof n.value === "string")
         return this.ascribeString(valLiteral(n.value));
@@ -1770,6 +1833,10 @@ export class Interpreter {
     if (n.kind === "symbol") {
       if (n.quoted) {
         if (isSelfEvaluating(n.name)) throw this.quotedPrimitive(n);
+        // D02: ordinary quoted symbols have intrinsic symbol-class types.
+        // Whether a bare tag such as :None must instead raise
+        // E_UNTYPED_EXPRESSION (D03 / type-values.md) is still open while C01
+        // keeps bare :Widget → UpperCamelSymbol live.
         return singleton(this.symbolValue(n.name));
       }
       const primitive = primitiveNames.get(n.name);
@@ -1856,7 +1923,7 @@ export class Interpreter {
               ),
             );
         }
-        return this.expandMacro(candidates[0], local, n, env);
+        return this.expandMacro(candidates[0], local, n, env, ctx);
       }
       switch (n.name) {
         case "MacroRegistration":
@@ -1896,6 +1963,7 @@ export class Interpreter {
               cond.name === "True" ? "consequent" : "alternative",
             ),
             env,
+            ctx,
           );
         }
         case "AssertStatement": {
@@ -1916,10 +1984,19 @@ export class Interpreter {
         }
         case "MatchExpression": {
           const subject = this.capture(n, "subject"),
-            values = this.evaluate(subject, env),
             arms = this.capture(n, "arms");
           if (arms.kind !== "block")
             throw new LanguageError("expected match arms");
+          let rawSubject: Syntax | undefined;
+          const rawValues = new Map<Value, Syntax>();
+          const values = this.evaluate(subject, env, {
+            allowRawDesignators: true,
+            onRawDesignator: (raw, value) => {
+              rawSubject ??= raw;
+              if (value) rawValues.set(value, raw);
+            },
+          });
+          let anyArmInterprets = false;
           for (const arm of arms.lines) {
             const pair = operator(arm, "->");
             if (!pair)
@@ -1929,12 +2006,27 @@ export class Interpreter {
                 { code: "E_MATCH_ARM", phase: "parse" },
               );
             validatePatternCaptures([{ kind: "pack", body: pair[0] }]);
+            const compiled = this.compiler(env, false, 0, true).fields(pair[0]);
+            const interprets = this.patternInterpretsDesignator(compiled);
+            if (interprets) anyArmInterprets = true;
             let matched: Match<Value>;
             try {
-              matched = this.matchParameters(pair[0], values, env, true);
+              matched = this.interpretMatch(compiled, values);
             } catch (e) {
               if (e instanceof Mismatch) continue;
               throw e;
+            }
+            if (rawSubject && !interprets) this.untypedExpression(rawSubject);
+            if (rawValues.size) {
+              const untyped = new Set<string>();
+              this.collectUntypedCaptures(compiled, untyped);
+              for (const [name, capture] of matched.captures) {
+                if (!untyped.has(name)) continue;
+                for (const field of capture.fields) {
+                  const raw = rawValues.get(field.value);
+                  if (raw) this.untypedExpression(raw);
+                }
+              }
             }
             const local = new Scope(env);
             const runtime = [
@@ -1949,8 +2041,10 @@ export class Interpreter {
               pair[1].length === 1 && pair[1][0].label === "_1"
                 ? pair[1][0].value
                 : { kind: "pack", body: pair[1] };
-            return this.evaluate(expression, local);
+            return this.evaluate(expression, local, ctx);
           }
+          if (rawSubject && !anyArmInterprets)
+            this.untypedExpression(rawSubject);
           throw new Mismatch("no matching arm");
         }
         default:
@@ -2005,15 +2099,14 @@ export class Interpreter {
     }
     const annotation = binary(n, "::");
     if (annotation) {
-      const v = single(this.evaluate(annotation[0], env), "annotation"),
-        typ = this.typeFromSyntax(annotation[1], env);
+      const typ = this.typeFromSyntax(annotation[1], env);
       if (typ.packaged)
         throw new LanguageError(
           "value-expression :: requires a concrete or refinement type; put abstract types in binding patterns",
           annotation[1].span,
           { code: "E_ABSTRACT_ASCRIPTION", phase: "match" },
         );
-      return this.check(typ, v, env);
+      return this.evaluate(annotation[0], env, { expected: typ });
     }
     const subtraction = binary(n, "-");
     if (subtraction) {
@@ -2050,7 +2143,12 @@ export class Interpreter {
       return singleton({
         kind: "term",
         head: valSymbol(n.head.name),
-        body: this.evaluateFields(n.body, env),
+        body: this.evaluateFields(
+          n.body,
+          env,
+          [],
+          ctx?.allowRawDesignators ? ctx : undefined,
+        ),
       });
     if (n.head.kind === "symbol" && n.head.quoted) {
       if (isSelfEvaluating(n.head.name)) throw this.quotedPrimitive(n.head);
@@ -2094,7 +2192,14 @@ export class Interpreter {
     if (!methods.length && n.head.kind === "symbol" && !n.head.quoted) {
       const binding = lookup.get(n.head.name);
       if (binding && !("kind" in binding) && binding.parameterized) {
-        const args = this.evaluateFields(n.body, env);
+        // Preserve outer designator context while probing factory vs structural
+        // spelling (e.g. A(1, B(:End)) :: A(Int) nests another constructor).
+        const args = this.evaluateFields(
+          n.body,
+          env,
+          [],
+          ctx?.allowRawDesignators ? ctx : undefined,
+        );
         let matched = false;
         try {
           valueMatcher().recognize(
@@ -2106,22 +2211,35 @@ export class Interpreter {
           if (!(error instanceof Mismatch)) throw error;
         }
         if (matched) return singleton(this.instantiate(binding, args));
-        return singleton({
+        if (!ctx?.allowRawDesignators) this.untypedExpression(n);
+        const value: Value = {
           kind: "term",
           head: valSymbol(n.head.name),
           body: args,
-        });
+        };
+        ctx.onRawDesignator?.(n, value);
+        return singleton(value);
       }
       if (
         ordinarySymbolCategory(n.head.name) &&
         (/^\p{Lu}/u.test(n.head.name) ||
           [...n.head.name].every((c) => punctuation.has(c)))
       ) {
+        // D03 / L23: bare UpperCamel constructor designators need a type.
+        // Punctuation heads remain raw Expression term data for now.
+        const upperCamel = /^\p{Lu}/u.test(n.head.name);
+        if (upperCamel && !ctx?.allowRawDesignators) this.untypedExpression(n);
         const value: Value = {
           kind: "term",
           head: valSymbol(n.head.name),
-          body: this.evaluateFields(n.body, env),
+          body: this.evaluateFields(
+            n.body,
+            env,
+            [],
+            ctx?.allowRawDesignators ? ctx : undefined,
+          ),
         };
+        if (upperCamel) ctx?.onRawDesignator?.(n, value);
         return singleton(value);
       }
     }
@@ -2132,23 +2250,50 @@ export class Interpreter {
           name: (n.head as Extract<Syntax, { kind: "symbol" }>).name,
           candidates: methods,
         }
-      : single(this.evaluate(n.head, env), "function head");
-    const unique = this.uniqueClosure(fn);
+      : single(
+          this.evaluate(
+            n.head,
+            env,
+            ctx?.allowRawDesignators ? ctx : undefined,
+          ),
+          "function head",
+        );
     const wherePartial = this.wherePredicatePack(fn);
+    const descriptorArgs = this.descriptorConstructorArgs(fn, n);
+    const expected = descriptorArgs ? [] : this.expectedPatternsForCall(fn);
+    const rawDesignators = descriptorArgs
+      ? undefined
+      : new Map<string, Syntax>();
     const args = wherePartial
       ? this.evaluateWherePredicate(n.body, env)
       : this.evaluateFields(
           n.body,
           env,
-          unique
-            ? this.expectedFieldsFromPattern(
-                unique.parameters[0] ?? [],
-                unique.env,
-              )
-            : [],
+          expected,
+          descriptorArgs ? { allowRawDesignators: true } : undefined,
+          rawDesignators,
         );
     this.recordOperands(n, args);
-    return this.invoke(fn, args, env);
+    return this.invoke(fn, args, env, rawDesignators);
+  }
+  /** Type/Struct/Facet/… take pattern trees, not already-typed values. */
+  private descriptorConstructorArgs(
+    fn: Value,
+    n: Extract<Syntax, { kind: "apply" }>,
+  ): boolean {
+    const head = unwrap(fn);
+    const name =
+      n.head.kind === "symbol" && !n.head.quoted
+        ? n.head.name
+        : head.kind === "native"
+          ? head.name
+          : undefined;
+    return (
+      !!name &&
+      ["Type", "Struct", "UnionType", "Facet", "Pattern", "TreeGrammar"].includes(
+        name,
+      )
+    );
   }
   /** The second pack of where(T)(p) designates Predicate from a bare name. */
   private wherePredicatePack(fn: Value): boolean {
@@ -2231,46 +2376,206 @@ export class Interpreter {
     copy.evidence = copyEvidence(env.evidence);
     return copy;
   }
-  private uniqueClosure(fn: Value): Closure | undefined {
-    const value = unwrap(fn);
-    if (value.kind === "closure" && !value.macro) return value;
-    if (value.kind === "overload") {
-      const closures = value.candidates.filter(
-        (c): c is Closure => c.kind === "closure" && !c.macro,
-      );
-      if (value.candidates.length === 1 && closures.length === 1)
-        return closures[0];
+  private patternExpectedTypes(p: Pattern<Value>): TypeValue[] {
+    switch (p.kind) {
+      case "capture":
+      case "map":
+        return this.patternExpectedTypes(p.pattern);
+      case "ref":
+        return p.referent?.kind === "type" ? [p.referent] : [];
+      case "reader":
+        return p.inputPattern
+          ? this.patternExpectedTypes(p.inputPattern)
+          : [];
+      case "union":
+        return p.choices.flatMap((choice) => this.patternExpectedTypes(choice));
+      default:
+        return [];
     }
   }
-  private expectedFieldsFromPattern(
+  private patternInterpretsDesignator(p: Pattern<Value>): boolean {
+    switch (p.kind) {
+      case "fields":
+      case "sequence":
+        return (
+          p.parts.length > 0 &&
+          p.parts.every((part) => this.patternInterpretsDesignator(part))
+        );
+      case "capture":
+      case "label":
+      case "row":
+      case "map":
+        return this.patternInterpretsDesignator(p.pattern);
+      case "ref":
+        return true;
+      case "reader":
+        return p.inputPattern
+          ? this.patternInterpretsDesignator(p.inputPattern)
+          : true;
+      case "node":
+      case "postfix":
+        return true;
+      case "union":
+        return (
+          p.choices.length > 0 &&
+          p.choices.every((choice) => this.patternInterpretsDesignator(choice))
+        );
+      case "any":
+      case "repeat":
+      case "test":
+        return false;
+    }
+  }
+  private collectUntypedCaptures(p: Pattern<Value>, out: Set<string>): void {
+    switch (p.kind) {
+      case "capture":
+        if (!this.patternInterpretsDesignator(p.pattern)) out.add(p.name);
+        this.collectUntypedCaptures(p.pattern, out);
+        return;
+      case "fields":
+      case "sequence":
+        for (const part of p.parts) this.collectUntypedCaptures(part, out);
+        return;
+      case "union":
+        for (const choice of p.choices) this.collectUntypedCaptures(choice, out);
+        return;
+      case "label":
+      case "row":
+      case "repeat":
+      case "map":
+        this.collectUntypedCaptures(p.pattern, out);
+        return;
+      case "node":
+        this.collectUntypedCaptures(p.head, out);
+        this.collectUntypedCaptures(p.body, out);
+        return;
+      case "postfix":
+        this.collectUntypedCaptures(p.operator, out);
+        this.collectUntypedCaptures(p.operand, out);
+        return;
+      case "reader":
+        if (p.capturePattern) this.collectUntypedCaptures(p.capturePattern, out);
+        return;
+      case "any":
+      case "ref":
+      case "test":
+        return;
+    }
+  }
+  private expectedPatternFromCompiled(compiled: Pattern<Value>): ExpectedPattern {
+    const spec: ExpectedPattern = {
+      positional: [],
+      hasRest: false,
+      rest: [],
+      named: new Map(),
+      requiredNamed: new Set(),
+      openLabels: true,
+      ignorePositions: false,
+    };
+    if (compiled.kind !== "fields") return spec;
+    spec.openLabels = !!compiled.openLabels;
+    spec.ignorePositions = !!compiled.ignorePositions;
+    for (const part of compiled.parts) {
+      if (part.kind === "repeat") {
+        spec.hasRest = true;
+        spec.rest = this.patternExpectedTypes(part.pattern);
+      } else if (
+        part.kind === "capture" &&
+        part.rest &&
+        part.pattern.kind === "repeat"
+      ) {
+        spec.hasRest = true;
+        spec.rest = this.patternExpectedTypes(part.pattern.pattern);
+      } else if (part.kind === "label") {
+        const types = this.patternExpectedTypes(part.pattern);
+        if (positional(part.label)) spec.positional.push(types);
+        else {
+          spec.named.set(part.label, types);
+          if (!part.fallback) spec.requiredNamed.add(part.label);
+        }
+      }
+    }
+    return spec;
+  }
+  private expectedPatternFromParameters(
     pattern: Field<Syntax>[],
     env: Scope,
-  ): { label: string; type?: TypeValue }[] {
-    return annotatedPatternTypes(pattern).length
-      ? pattern.map((field) => {
-          const annotation = binary(field.value, "::");
-          return {
-            label: field.label,
-            type: annotation
-              ? this.typeFromSyntax(annotation[1], env)
-              : undefined,
-          };
-        })
-      : [];
+  ): ExpectedPattern {
+    return this.expectedPatternFromCompiled(
+      this.compiler(env, false).fields(pattern),
+    );
   }
-  private expectedTypeForArgument(
-    arg: Field<Syntax>,
-    expected: { label: string; type?: TypeValue }[],
-    used: Set<number>,
-  ): TypeValue | undefined {
-    const index = !positional(arg.label)
-      ? expected.findIndex((field) => field.label === arg.label)
-      : expected.findIndex(
-          (field, i) => !used.has(i) && positional(field.label),
-        );
-    if (index < 0) return;
-    used.add(index);
-    return expected[index].type;
+  private expectedTypesForField(
+    spec: ExpectedPattern,
+    label: string,
+  ): TypeValue[] {
+    if (!positional(label)) return spec.named.get(label) ?? [];
+    const posIndex = Number(label.slice(1)) - 1;
+    if (posIndex < spec.positional.length) return spec.positional[posIndex];
+    if (spec.hasRest) return spec.rest;
+    return [];
+  }
+  private singleValuedSyntax(n: Syntax): boolean {
+    if (
+      n.kind === "literal" ||
+      n.kind === "symbol" ||
+      n.kind === "quote" ||
+      n.kind === "typedQuote" ||
+      n.kind === "template"
+    )
+      return true;
+    if (n.kind === "apply") {
+      if (binary(n, "::") || operator(n, "->")) return true;
+      if (
+        n.head.kind === "symbol" &&
+        !n.head.quoted &&
+        (["[]", "{}"].includes(n.head.name) || /^\p{Lu}/u.test(n.head.name))
+      )
+        return true;
+    }
+    return false;
+  }
+  private matchesCallShape(
+    spec: ExpectedPattern,
+    shape: {
+      minPos: number;
+      exactPos?: number;
+      labels: Set<string>;
+      openSpread: boolean;
+    },
+  ): boolean {
+    const requiredPos = spec.positional.length;
+    if (shape.exactPos !== undefined) {
+      if (shape.exactPos < requiredPos) return false;
+      if (shape.exactPos > requiredPos && !spec.hasRest && !spec.ignorePositions)
+        return false;
+    } else if (
+      shape.minPos > requiredPos &&
+      !spec.hasRest &&
+      !spec.ignorePositions
+    )
+      return false;
+    for (const label of shape.labels)
+      if (!spec.named.has(label) && !spec.openLabels) return false;
+    if (!shape.openSpread) {
+      for (const req of spec.requiredNamed)
+        if (!shape.labels.has(req)) return false;
+    }
+    return true;
+  }
+  private expectedPatternsForCall(fn: Value): ExpectedPattern[] {
+    const value = unwrap(fn);
+    const closures =
+      value.kind === "closure" && !value.macro
+        ? [value]
+        : value.kind === "overload"
+          ? value.candidates.filter(
+              (c): c is Closure => c.kind === "closure" && !c.macro,
+            )
+          : [];
+    return closures.map((c) =>
+      this.expectedPatternFromParameters(c.parameters[0] ?? [], c.env),
+    );
   }
   private completeExpectedGrammarLine(
     input: Syntax,
@@ -2280,11 +2585,18 @@ export class Interpreter {
     const regrouped = regroupAssignmentLine(input.items);
     const assignment = regrouped && operator(regrouped, "=");
     if (!assignment) return;
-    const fields = this.expectedFieldsFromPattern(assignment[0], env);
+    let spec: ExpectedPattern;
+    try {
+      spec = this.expectedPatternFromParameters(assignment[0], env);
+    } catch {
+      return;
+    }
     if (
-      fields.length !== 1 ||
-      !fields[0].type ||
-      !sequenceGrammarParts(fields[0].type)
+      spec.positional.length !== 1 ||
+      spec.hasRest ||
+      spec.named.size !== 0 ||
+      spec.positional[0].length !== 1 ||
+      !sequenceGrammarParts(spec.positional[0][0])
     )
       return;
     return regrouped;
@@ -2297,21 +2609,23 @@ export class Interpreter {
     const parts = sequenceGrammarParts(type);
     if (!parts) return;
     const data = elaborateSequenceGrammar(n, parts, (tree) =>
-      single(this.evaluate(tree, env)),
+      single(this.evaluate(tree, env, { allowRawDesignators: true })),
     );
     return data && this.check(type, data, env);
   }
   private evaluateFields(
     xs: Field<Syntax>[],
     env: Scope,
-    expected: { label: string; type?: TypeValue }[] = [],
+    expected: ExpectedPattern[] = [],
+    ctx?: DesignatorContext,
+    rawDesignators?: Map<string, Syntax>,
   ): Field<Value>[] {
     const out: Field<Value>[] = [];
     let index = 0,
       named = false;
     const labels = new Set<string>();
-    const used = new Set<number>();
-    for (const e of xs) {
+    for (let i = 0; i < xs.length; i++) {
+      const e = xs[i];
       if (
         e.label === "**" ||
         (e.value.kind === "symbol" && !e.value.quoted && e.value.name === "…")
@@ -2324,15 +2638,81 @@ export class Interpreter {
       const rest = spread(e.value);
       let values: Field<Value>[];
       if (rest) {
-        const v = unwrap(single(this.evaluate(rest, env), "spread"));
+        const v = unwrap(
+          single(
+            this.evaluate(
+              rest,
+              env,
+              ctx?.allowRawDesignators ? ctx : undefined,
+            ),
+            "spread",
+          ),
+        );
         if (v.kind !== "term" && v.kind !== "pack")
           throw new LanguageError("spread requires an argument body");
         values = v.body;
       } else {
-        const type = this.expectedTypeForArgument(e, expected, used);
+        const argLabel = positional(e.label) ? "_" + (index + 1) : e.label;
+        let active = expected;
+        if (expected.length) {
+          let minPos = index;
+          let exactPos: number | undefined = index;
+          let openSpread = false;
+          const allLabels = new Set(labels);
+          for (let j = i; j < xs.length; j++) {
+            const item = xs[j];
+            if (spread(item.value)) {
+              exactPos = undefined;
+              openSpread = true;
+            } else if (positional(item.label)) {
+              if (this.singleValuedSyntax(item.value)) {
+                minPos++;
+                if (exactPos !== undefined) exactPos++;
+              } else {
+                exactPos = undefined;
+              }
+            } else {
+              allLabels.add(item.label);
+            }
+          }
+          const matching = expected.filter((spec) =>
+            this.matchesCallShape(spec, {
+              minPos,
+              exactPos,
+              labels: allLabels,
+              openSpread,
+            }),
+          );
+          if (matching.length) active = matching;
+        }
+        const argTypes = active.flatMap((spec) =>
+          this.expectedTypesForField(spec, argLabel),
+        );
+        const uniqueTypes = [
+          ...new Map(
+            argTypes.map((t) => [typeIdentity(t), t] as const),
+          ).values(),
+        ];
+        // An expected field type licenses raw constructor designators; binding
+        // or call matching still performs designation. Checking here would turn
+        // dispatch misses into E_PATTERN_MISMATCH during argument evaluation.
+        const argCtx: DesignatorContext | undefined = ctx?.allowRawDesignators
+          ? ctx
+          : uniqueTypes.length
+            ? rawDesignators
+              ? {
+                  allowRawDesignators: true,
+                  onRawDesignator: (node) => {
+                    if (!rawDesignators.has(argLabel))
+                      rawDesignators.set(argLabel, node);
+                  },
+                }
+              : { allowRawDesignators: true }
+            : undefined;
         values =
-          (type && this.evaluateExpectedGrammar(e.value, type, env)) ??
-          this.evaluate(e.value, env);
+          (uniqueTypes.length === 1 &&
+            this.evaluateExpectedGrammar(e.value, uniqueTypes[0], env)) ||
+          this.evaluate(e.value, env, argCtx);
         if (!positional(e.label)) {
           if (values.length !== 1)
             throw new LanguageError(
@@ -2994,27 +3374,16 @@ export class Interpreter {
   ): Field<Value>[] | undefined {
     const designated = args.map((arg) => ({ ...arg }));
     let changed = false;
-    const usedByCandidate = candidates.map(() => new Set<number>());
+    const specs = candidates.map((c) =>
+      this.expectedPatternFromParameters(c.parameters[0], c.env),
+    );
     for (let ai = 0; ai < args.length; ai++) {
       const arg = args[ai];
       const types: TypeValue[] = [];
       for (let ci = 0; ci < candidates.length; ci++) {
-        const parameters = candidates[ci].parameters[0];
-        const used = usedByCandidate[ci];
-        const index = !positional(arg.label)
-          ? parameters.findIndex((field) => field.label === arg.label)
-          : parameters.findIndex(
-              (field, i) => !used.has(i) && positional(field.label),
-            );
-        if (index < 0) return;
-        used.add(index);
-        const annotation = binary(parameters[index].value, "::");
-        if (!annotation) return;
-        try {
-          types.push(this.typeFromSyntax(annotation[1], candidates[ci].env));
-        } catch {
-          return;
-        }
+        const expected = this.expectedTypesForField(specs[ci], arg.label);
+        if (!expected.length) return;
+        types.push(...expected);
       }
       const expanded = types.flatMap((type) => this.expandDispatchTypes(type));
       if (expanded.length < 2) continue;
@@ -3074,6 +3443,7 @@ export class Interpreter {
     local: Scope,
     call: Syntax,
     caller: Scope,
+    ctx?: DesignatorContext,
   ): Field<Value>[] {
     if (++this.expansionDepth > 100) {
       this.expansionDepth--;
@@ -3109,7 +3479,7 @@ export class Interpreter {
         .clone()
         .resolve(result.tree);
       this.expandedForms.set(call, expanded);
-      return this.evaluate(expanded, caller);
+      return this.evaluate(expanded, caller, ctx);
     } catch (error) {
       if (error instanceof LanguageError) {
         error.diagnostic.related.push(
@@ -3143,7 +3513,12 @@ export class Interpreter {
       this.grammar = outerGrammar;
     }
   }
-  private invoke(fn: Value, args: Field<Value>[], env?: Scope): Field<Value>[] {
+  private invoke(
+    fn: Value,
+    args: Field<Value>[],
+    env?: Scope,
+    rawDesignators?: Map<string, Syntax>,
+  ): Field<Value>[] {
     this.tick();
     const head = slotValue(fn);
     if (head.kind === "term")
@@ -3362,6 +3737,20 @@ export class Interpreter {
       );
     }
     const { candidate, fields } = applicable[0];
+    if (rawDesignators?.size) {
+      if (candidate.kind === "closure") {
+        const spec = this.expectedPatternFromParameters(
+          candidate.parameters[0],
+          candidate.env,
+        );
+        for (const [label, node] of rawDesignators) {
+          if (!this.expectedTypesForField(spec, label).length)
+            this.untypedExpression(node);
+        }
+      } else {
+        this.untypedExpression(rawDesignators.values().next().value!);
+      }
+    }
     if (candidate.kind === "accessor") return fields!;
     if (candidate.kind === "closure")
       return this.executeClosure(
@@ -3529,7 +3918,13 @@ export class Interpreter {
               )
                 return undefined;
               let value: Value;
-              value = single(this.evaluate(n, env), "type factory");
+              // Type-pattern compilation may spell a structural constructor with
+              // the same name as a parameterized factory; allow the miss to fall
+              // through to a raw designator term instead of E_UNTYPED_EXPRESSION.
+              value = single(
+                this.evaluate(n, env, { allowRawDesignators: true }),
+                "type factory",
+              );
               const type = this.materializeType(value);
               return type
                 ? this.typePattern(type, !typeMode, allowProjection)
@@ -3561,7 +3956,19 @@ export class Interpreter {
         normalizeAlternatives: typeMode
           ? (choices) => this.normalizePatternUnion(choices)
           : undefined,
-        defaultValue: (n) => single(this.evaluate(n, env), "default value"),
+        defaultValue: (n, pattern) => {
+          const expected = pattern ? this.patternExpectedTypes(pattern) : [];
+          return single(
+            (expected.length === 1 &&
+              this.evaluateExpectedGrammar(n, expected[0], env)) ||
+              this.evaluate(
+                n,
+                env,
+                expected.length ? { allowRawDesignators: true } : undefined,
+              ),
+            "default value",
+          );
+        },
         defaultIdentity: (n) => this.expressionIdentity(n, env),
         head: (n, depth = 0) => {
           if (n.kind === "symbol") {

@@ -136,11 +136,11 @@ test "Nested and multi-value routes list their interpretations"
     x
   fails "3 :: Float64"
   expect
-    (Box(x :: b)) = Box(3)
+    (Box(x :: b)) = Box(3) :: Expression
     x
   fails "3 :: Int64"
   expect
-    (Box(x :: b)) = Box(3)
+    (Box(x :: b)) = Box(3) :: Expression
     x
   fails "3 :: Float64"
   expect
@@ -178,15 +178,15 @@ test "Ambiguity suggestions come from complete matches"
   b = abstract Int | Float
   c = abstract String? | Float?
   expect
-    (Pair(x :: b, y :: Int) | Pair(x :: NumericValue, y) | Pair(x :: NumericValue, y :: String)) = Pair(3, "a")
+    (Pair(x :: b, y :: Int) | Pair(x :: NumericValue, y) | Pair(x :: NumericValue, y :: String)) = Pair(3, "a") :: Expression
     x
   fails "2 interpretations match"
   expect
-    (Pair(x :: b, y :: String) | Pair(x :: Int, y :: c)) = Pair(3, :None)
+    (Pair(x :: b, y :: String) | Pair(x :: Int, y :: c)) = Pair(3, :None) :: Expression
     x
   fails ":None :: Float64?"
   expect
-    (Pair(x :: b, y :: String) | Pair(x :: Int, y :: c)) = Pair(3, :None)
+    (Pair(x :: b, y :: String) | Pair(x :: Int, y :: c)) = Pair(3, :None) :: Expression
     x
   fails ":None :: String?"
 end

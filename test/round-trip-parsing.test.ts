@@ -127,7 +127,7 @@ test("postfix type descriptions round-trip inhabitants across interpreters", () 
   assert.equal(
     displayResults(
       i.run(
-        "t = parse(Type)(toString(Type)(T))\n(T == t, 1@ .matches T, 1@ .matches t, Postfix(:@, 1) .matches t)",
+        "t = parse(Type)(toString(Type)(T))\n(T == t, 1@ .matches T, 1@ .matches t, (Postfix(:@, 1) :: Expression) .matches t)",
       ),
     ),
     "(True, True, True, False)",
@@ -136,7 +136,7 @@ test("postfix type descriptions round-trip inhabitants across interpreters", () 
   assert.equal(
     displayResults(
       j.run(
-        "t = parse(Type)(text)\n(x :: t) = 1@\n(1@ .matches t, Postfix(:@, 1) .matches t, parse(t)(toString(t)(x)) == x)",
+        "t = parse(Type)(text)\n(x :: t) = 1@\n(1@ .matches t, (Postfix(:@, 1) :: Expression) .matches t, parse(t)(toString(t)(x)) == x)",
       ),
     ),
     "(True, False, True)",

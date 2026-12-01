@@ -193,7 +193,7 @@ test "Anonymous positional repetition can precede labeled fields (bootstrap spel
   type Packet concrete Packet(... :: Float32*, note: String)
   packet = Packet(0.5, 1, note: "kept") :: Packet
   expect packet.note is "kept" :: String
-  assert not(Packet(0.1, note: "wrong") .matches Packet)
+  assert not((Packet(0.1, note: "wrong") :: Expression) .matches Packet)
 end
 ```
 

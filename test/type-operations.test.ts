@@ -83,12 +83,12 @@ test("refinement predicates are lexical closures and never create accessors", ()
 
 test("matches evaluates both arguments and uses the shared pattern specification", () => {
   assert.equal(
-    run("def makePattern() type :Some(Int)\nSome(3) .matches makePattern()"),
+    run("def makePattern() type :Some(Int)\n(Some(3) :: Expression) .matches makePattern()"),
     "True",
   );
   assert.equal(
     run(
-      "p = (type :Pair(Int,Int)) .where (Pair(a,b) -> a == b)\n(Pair(1,1) .matches p,Pair(1,2) .matches p)",
+      "p = (type :Pair(Int,Int)) .where (Pair(a,b) -> a == b)\n((Pair(1,1) :: Expression) .matches p,(Pair(1,2) :: Expression) .matches p)",
     ),
     "(True, False)",
   );
@@ -105,20 +105,20 @@ test("matches evaluates both arguments and uses the shared pattern specification
     "(True, False)",
   );
   assert.equal(
-    run("testValue = matches(Some(3))\ntestValue(type :Some(Int))"),
+    run("testValue = matches(Some(3) :: Expression)\ntestValue(type :Some(Int))"),
     "True",
   );
   assert.equal(run("(:x .matches :x,42 .matches :x)"), "(True, False)");
   assert.equal(run("(1 :: Float) .matches (type Int)"), "False");
   assert.equal(run("(1 :: Float) .matches (1 :: Int)"), "False");
-  assert.equal(run("Some(3) .matches :(Some(Int))"), "False");
+  assert.equal(run("(Some(3) :: Expression) .matches :(Some(Int))"), "False");
   assert.equal(run("p = :(f(missing))\n:(f(missing)) .matches p"), "True");
 });
 
 test("type values retain their lexical pattern references", () => {
   assert.equal(
     run(
-      "p =\n  def Item type :Thing(Int)\n  type :Some(Item)\nend\nSome(Thing(3)) .matches p",
+      "p =\n  def Item type :Thing(Int)\n  type :Some(Item)\nend\n(Some(Thing(3)) :: Expression) .matches p",
     ),
     "True",
   );
@@ -136,11 +136,11 @@ test("ordinary dispatch reports competing where and matches definitions", () => 
     "E_AMBIGUOUS_CALL",
   );
   errorCode(
-    "def matches(value)(p) False\nSome(3) .matches (type :Some(Int))",
+    "def matches(value)(p) False\n(Some(3) :: Expression) .matches (type :Some(Int))",
     "E_AMBIGUOUS_CALL",
   );
   errorCode(
-    "matches = v -> p -> False\nSome(3) .matches (type :Some(Int))",
+    "matches = v -> p -> False\n(Some(3) :: Expression) .matches (type :Some(Int))",
     "E_AMBIGUOUS_CALL",
   );
 });

@@ -10,6 +10,6 @@ Apply(Name(name,quoted),firstPack) = function
 [Field(secondLabel,NumberLiteral(second)),Field(label,color)] = arguments
 
 # Rebuild using ordinary values and the checked inverse bridge.
-changed = Apply(function,[Field(secondLabel,NumberLiteral(3)),Field(label,color)])
+changed = Apply(function,[Field(secondLabel,NumberLiteral(3)),Field(label,color)]) :: Tree
 restored = syntaxExpression(changed)
 (name,first,second,label,restored,tree .matches Tree)

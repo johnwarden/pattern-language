@@ -1,4 +1,4 @@
-test "C04 raw expressions are allowed and explicit types establish an interpretation"
+test "C04 bare constructors need a concrete interpretation"
   expect
     type Rectangle concrete Rect(w :: Float32, h :: Float32)
     r = (Rect(2, 2) :: Rectangle)
@@ -13,12 +13,7 @@ test "C04 raw expressions are allowed and explicit types establish an interpreta
     )
   end
 
-  legacy expect
-    x = Rect(2, 2)
-    x
-  is Rect(2, 2) :: Expression
-
-  todo expect
+  expect
     x = Rect(2, 2)
     x
   fails "E_UNTYPED_EXPRESSION"

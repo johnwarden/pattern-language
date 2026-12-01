@@ -58,16 +58,16 @@ test("canonical field order is retained in the structural view", () => {
 test("syntax reconstruction is inert and rejects malformed fields and variants", () => {
   assert.equal(
     run(
-      'syntaxExpression(Apply(Name("missing",False),[Field("_1",NumberLiteral(1))]))',
+      'syntaxExpression(Apply(Name("missing",False),[Field("_1",NumberLiteral(1))]) :: SyntaxNode)',
     ),
     "missing(1)",
   );
   for (const source of [
-    "syntaxExpression(Unknown())",
-    'syntaxExpression(Apply(Name("f",False),[],:extra))',
-    'syntaxExpression(Name("x",3))',
-    'syntaxExpression(Apply(Name("f",False),[Field("a",NumberLiteral(1)),Field("a",NumberLiteral(2))]))',
-    'syntaxExpression(Apply(Name("f",False),[Field("a",NumberLiteral(1)),Field("_1",NumberLiteral(2))]))',
+    "syntaxExpression(Unknown() :: Expression)",
+    'syntaxExpression(Apply(Name("f",False),[],:extra) :: Expression)',
+    'syntaxExpression(Name("x",3) :: Expression)',
+    'syntaxExpression(Apply(Name("f",False),[Field("a",NumberLiteral(1)),Field("a",NumberLiteral(2))]) :: Expression)',
+    'syntaxExpression(Apply(Name("f",False),[Field("a",NumberLiteral(1)),Field("_1",NumberLiteral(2))]) :: Expression)',
   ])
     assert.throws(() => run(source), LanguageError);
 });
@@ -103,7 +103,7 @@ test("syntaxTree destructures an application and syntaxExpression rebuilds it", 
   const setup =
     "tree = syntaxTree(:(factory(1)(2, color: :Red)))\n" +
     "Apply(function, arguments) = tree\n" +
-    'changed = Apply(function, [Field("_1", NumberLiteral(3)), Field("color", Name("Red", True))])\n';
+    'changed = Apply(function, [Field("_1", NumberLiteral(3)), Field("color", Name("Red", True))]) :: SyntaxNode\n';
   assert.equal(
     run(setup + "syntaxExpression(changed) == :(factory(1)(3, color: :Red))"),
     "True",

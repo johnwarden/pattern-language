@@ -1,5 +1,5 @@
 test "Label order and explicit label openness in a binding"
-  Box(n :: Int, color: c :: String, **) = Box(3, extra: 7, color: "red")
+  Box(n :: Int, color: c :: String, **) = Box(3, extra: 7, color: "red") :: Expression
 
   expect n is 3 :: Int
   expect c is "red" :: String
@@ -9,7 +9,7 @@ test "Label order and explicit label openness as a function parameter"
   def f(Box(n :: Int, color: c :: String, **))
     (n, c)
   end
-  (n, c) = f(Box(3, extra: 7, color: "red"))
+  (n, c) = f(Box(3, extra: 7, color: "red") :: Expression)
 
   expect n is 3 :: Int
   expect c is "red" :: String
@@ -35,7 +35,7 @@ test "Label order and explicit label openness in a macro parameter"
 end
 
 test "Defaults only bind omitted captures in a binding"
-  Box(n :: Int, color: c :: String = "red") = Box(3)
+  Box(n :: Int, color: c :: String = "red") = Box(3) :: Expression
 
   expect n is 3 :: Int
   expect c is "red" :: String
@@ -45,7 +45,7 @@ test "Defaults only bind omitted captures as a function parameter"
   def f(Box(n :: Int, color: c :: String = "red"))
     (n, c)
   end
-  (n, c) = f(Box(3))
+  (n, c) = f(Box(3) :: Expression)
 
   expect n is 3 :: Int
   expect c is "red" :: String
@@ -71,7 +71,7 @@ test "Defaults only bind omitted captures in a macro parameter"
 end
 
 test "Positional rest never consumes labels in a binding"
-  Box(n :: Int, rest... :: Int*, color: c :: String, **) = Box(1, 2, 3, color: "red", extra: 9)
+  Box(n :: Int, rest... :: Int*, color: c :: String, **) = Box(1, 2, 3, color: "red", extra: 9) :: Expression
 
   expect rest is [2, 3] :: (type [_... :: Int*])
 end
@@ -79,7 +79,7 @@ end
 test "Positional rest never consumes labels as a function parameter"
   def f(Box(n :: Int, rest... :: Int*, color: c :: String, **)) rest
 
-  expect f(Box(1, 2, 3, color: "red", extra: 9)) is [2, 3] :: (type [_... :: Int*])
+  expect f(Box(1, 2, 3, color: "red", extra: 9) :: Expression) is [2, 3] :: (type [_... :: Int*])
 end
 
 test "Positional rest never consumes labels in a match arm"
@@ -100,7 +100,7 @@ end
 
 test "A missing required label is rejected in a binding"
   expect
-    Box(n :: Int, color: c :: String, **) = Box(3, extra: 7)
+    Box(n :: Int, color: c :: String, **) = Box(3, extra: 7) :: Expression
     n
   fails "missing required labeled argument"
 end
@@ -108,7 +108,7 @@ end
 test "A missing required label is rejected as a function parameter"
   expect
     def f(Box(n :: Int, color: c :: String, **)) n
-    f(Box(3, extra: 7))
+    f(Box(3, extra: 7) :: Expression)
   fails "missing required labeled argument"
 end
 
@@ -129,7 +129,7 @@ end
 
 test "An unexpected label is rejected in a binding"
   expect
-    Box(n :: Int) = Box(3, extra: 7)
+    Box(n :: Int) = Box(3, extra: 7) :: Expression
     n
   fails "unexpected labeled field"
 end
@@ -137,7 +137,7 @@ end
 test "An unexpected label is rejected as a function parameter"
   expect
     def f(Box(n :: Int)) n
-    f(Box(3, extra: 7))
+    f(Box(3, extra: 7) :: Expression)
   fails "unexpected labeled field"
 end
 
@@ -158,7 +158,7 @@ end
 
 test "Overlapping constructor alternatives are ambiguous in a binding"
   expect
-    (Box(n :: Int) | Box(n :: Float)) = Box(3)
+    (Box(n :: Int) | Box(n :: Float)) = Box(3) :: Expression
     n
   fails "E_AMBIGUOUS_VALUE_DESIGNATOR"
 end
@@ -166,7 +166,7 @@ end
 test "Overlapping constructor alternatives are ambiguous as a function parameter"
   expect
     def f((Box(n :: Int) | Box(n :: Float))) n
-    f(Box(3))
+    f(Box(3) :: Expression)
   fails "E_AMBIGUOUS_VALUE_DESIGNATOR"
 end
 

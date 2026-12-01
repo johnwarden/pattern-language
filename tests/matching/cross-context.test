@@ -20,7 +20,7 @@ end
 
 test "A named structural pattern works as a constructor-shaped macro parameter"
   def Point type :Point(x :: Int)
-  macro :f Args(p :: Point) Code$` $(p)
+  macro :f Args(p :: Point) Code$` $(p) :: Expression
 
   expect
     (f Args(Point(1)))
@@ -29,7 +29,7 @@ end
 
 test "A named structural pattern works as a direct sidefix parameter"
   def Point type :Point(x :: Int)
-  macro :f p :: Point q :: Point Code$` $(p)
+  macro :f p :: Point q :: Point Code$` $(p) :: Expression
 
   expect
     f Point(1) Point(2)
@@ -47,7 +47,7 @@ test "A named structural pattern works in a match arm"
 end
 
 test "One positional and rest pattern agrees in a binding"
-  Pair(first :: Int, rest... :: Int*) = Pair(1, 2, 3)
+  Pair(first :: Int, rest... :: Int*) = Pair(1, 2, 3) :: Expression
 
   expect rest is [2, 3] :: (type [_... :: Int*])
 end
@@ -55,7 +55,7 @@ end
 test "One positional and rest pattern agrees in a function parameter"
   def f(Pair(first :: Int, rest... :: Int*)) rest
 
-  expect f(Pair(1, 2, 3)) is [2, 3] :: (type [_... :: Int*])
+  expect f(Pair(1, 2, 3) :: Expression) is [2, 3] :: (type [_... :: Int*])
 end
 
 test "One positional and rest pattern agrees in a match arm"

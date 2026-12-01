@@ -91,7 +91,7 @@ test("canonical commas have one following space without changing string contents
     "Rectangle(2, 3, color: :Black)",
   );
   assert.equal(
-    run("Rectangle(2, 3, color: :Black)"),
+    run("Rectangle(2, 3, color: :Black) :: Expression"),
     "Rectangle(2, 3, color: Black)",
   );
   assert.equal(

@@ -6,16 +6,17 @@ const run = (source: string) => displayResults(new Interpreter().run(source));
 
 test("definition bodies evaluate normally and TitleCase results must be types", () => {
   assert.equal(run("def r :(Rect(Float))\nr"), "Rect(Float)");
-  for (const body of [":(Rect(Float))", "Rect(Float)", "3"])
+  for (const [body, code, message] of [
+    [":(Rect(Float))", "E_EXPECTED_TYPE", /TitleCase definition R must return a type/],
+    ["Rect(Float)", "E_UNTYPED_EXPRESSION", /requires a concrete type/],
+    ["3", "E_EXPECTED_TYPE", /TitleCase definition R must return a type/],
+  ] as const)
     assert.throws(
       () => run("def R " + body + "\n0"),
       (error: unknown) => {
         assert(error instanceof LanguageError);
-        assert.equal(error.diagnostic.code, "E_EXPECTED_TYPE");
-        assert.match(
-          error.message,
-          /TitleCase definition R must return a type/,
-        );
+        assert.equal(error.diagnostic.code, code);
+        assert.match(error.message, message);
         return true;
       },
     );
@@ -66,7 +67,7 @@ test("named nested types own their accessors; constructor subpatterns share the 
     "7",
   );
   assert.throws(
-    () => run("Outer(Left(x),Right(x)) = Outer(Left(2),Right(3))\nx"),
+    () => run("Outer(Left(x),Right(x)) = Outer(Left(2),Right(3)) :: Expression\nx"),
     /duplicate capture/,
   );
   assert.throws(

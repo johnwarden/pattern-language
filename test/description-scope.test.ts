@@ -10,7 +10,7 @@ const run = (source: string) => displayResults(new Interpreter().run(source));
 
 test("duplicate captures are rejected across language contexts", () => {
   for (const source of [
-    "Pair(x,x) = Pair(1,1)\nx",
+    "Pair(x,x) = Pair(1,1) :: Expression\nx",
     "def f(x,x) x\n0",
     "f = (x,x) -> x\n0",
     "def f(x)(x) x\n0",
@@ -23,8 +23,8 @@ test("duplicate captures are rejected across language contexts", () => {
 });
 
 test("literal symbols, ignored fields, and separate alternatives remain patterns", () => {
-  assert.equal(run("Pair(:x,:x) = Pair(:x,:x)\nTrue"), "True");
-  assert.equal(run("Rect(_,h) = Rect(3,4)\nh"), "4");
+  assert.equal(run("Pair(:x,:x) = Pair(:x,:x) :: Expression\nTrue"), "True");
+  assert.equal(run("Rect(_,h) = Rect(3,4) :: Expression\nh"), "4");
   assert.equal(run("def second(_,h) h\nsecond(3,4)"), "4");
   assert.equal(run("match B(2)\n  (:A(x) | :B(x)) -> x\nend"), "2");
   assert.equal(
@@ -59,8 +59,8 @@ test("untyped type captures require inference rather than implying Any", () => {
       /type inference is not implemented/,
       source,
     );
-  assert.equal(run("Foo(x) = Foo(1)\nx"), "1");
-  assert.equal(run("def f(Foo(x)) x\nf(Foo(1))"), "1");
+  assert.equal(run("Foo(x) = Foo(1) :: Expression\nx"), "1");
+  assert.equal(run("def f(Foo(x)) x\nf(Foo(1) :: Expression)"), "1");
   assert.equal(run("match Foo(1)\n  Foo(x) -> x\nend"), "1");
   assert.equal(
     run("def Rectangle type :Rect(w :: Float,h :: Float)\ntype Rectangle"),
@@ -79,7 +79,10 @@ test("untyped type captures require inference rather than implying Any", () => {
   for (const source of ["Struct(:_)", 'parse(Type)("Struct(Foo(_))")'])
     assert.throws(() => run(source), /invalid type-description shape/);
   // These names no longer carry capture-slot semantics.
-  assert.equal(run("t = type :Bind(Int,Int)\nBind(0,1) .matches t"), "True");
+  assert.equal(
+    run("t = type :Bind(Int,Int)\n(Bind(0,1) :: Expression) .matches t"),
+    "True",
+  );
 });
 
 test("recursive indexes skip ordinary type scopes and select the intended binder", () => {

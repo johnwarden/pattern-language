@@ -23,7 +23,7 @@ end
 test "Hygiene renames all alternative sites together"
   macro :make Args() Code` (:Some(x) | :Other(x)) -> x
   f = (make Args())
-  (some, other) = (f(Some(3)), f(Other(4)))
+  (some, other) = (f(Some(3) :: Expression), f(Other(4) :: Expression))
 
   expect some is 3 :: NumericValue
   expect other is 4 :: NumericValue

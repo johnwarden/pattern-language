@@ -62,7 +62,9 @@ test "Equals binds only in a block interpretation"
 end
 
 test "Equals does not bind inside a pack"
-  expect R(z: (x = 1), a: x) fails "unbound name"
+  expect
+    R(z: (x = 1), a: x) :: Expression
+  fails "unbound name"
 end
 
 test "Equals does not bind inside an argument"
