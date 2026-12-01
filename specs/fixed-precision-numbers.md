@@ -13,16 +13,6 @@ outcomes for refined parameters are specified in
 [refinement evidence](refinement-evidence.md); this numeric spec
 does not redefine them.
 
-## Rename map
-
-| Role | Earlier name | Destination |
-| --- | --- | --- |
-| Exact primitive | `Rational` / `ExactRational` | `NumericValue` |
-| Fixed non-complex union | draft tip `Rational`; earlier draft `Number` of ints/floats | `Real` |
-| Fixed complex union | (none) | `Complex` |
-| All fixed-width numbers | `Number` (L9: removed for now) | `Number` = `Real \| Complex` |
-| Fixed fraction format | `FractionM` / `RatioM` / `RationalM` | `RatioW` (total width; see below) |
-
 ## Types and representation
 
 Define the public types, aliases, operators and explicit conversions in the
@@ -126,9 +116,11 @@ end
 
 todo test "Ordering is not defined on non-real complexes"
   z = parse(Complex(Float64))("1+1i")
-  expect z < 2 fails "E_INCOMPARABLE_TYPES"
+  expect z < 2 fails "E_NO_METHOD"
 end
 ```
+
+These rules are all implemented using definitions in the prelude. There is no special parser or interpreter logic for numeric types, conversions, comparisons.
 
 ## Operator calls and exact literals
 
